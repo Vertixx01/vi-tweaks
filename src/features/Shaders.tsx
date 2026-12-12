@@ -1,10 +1,10 @@
-import { FolderOpen, Hammer, HardDriveDownload, HardDriveUpload, RefreshCw } from "lucide-react";
+import { FolderOpen, Hammer, HardDriveDownload, HardDriveUpload, Package, RefreshCw } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { call, openUrl, reveal } from "@/lib/api";
 import { ago, bytes, gb } from "@/lib/format";
 import { useDetail } from "@/lib/look";
 import { attempt, confirm, go, review, runningFor, toast, useApp, useBuild } from "@/lib/store";
-import type { CacheView, CompileReport, HeapView, Plan } from "@/lib/types";
+import type { CacheView, CompileReport, HeapView, Plan, ShaderPackInfo } from "@/lib/types";
 import { Button, Empty, Head, IconButton, Loading, Note, Segments, Tag } from "@/ui";
 import { JobBar, runJob } from "./job";
 
@@ -163,6 +163,72 @@ function Driver() {
   );
 }
 
+function BundledPack({ buildId, can, name, blocked }: { buildId: string; can: boolean; name: string; blocked: string | false }) {
+  const [info, setInfo] = useState<ShaderPackInfo | null>(null);
+  const [report, setReport] = useState<CompileReport | null>(null);
+  const [busy, setBusy] = useState(false);
+  const shaderJob = useApp((s) => !!s.jobs.shaders);
+  const load = useCallback(() => {
+    void call<ShaderPackInfo>("bundled_shaders_info").then(setInfo, () => setInfo(null));
+  }, []);
+  useEffect(load, [load]);
+  if (!info?.available || !info.hlsl_count) return null;
+  const compile = async () => {
+    setBusy(true);
+    const res = await runJob("shaders", "The VI Tweaks shader pack could not be compiled", () => call<CompileReport>("compile_bundled_shaders"));
+    if (res) {
+      setReport(res);
+      toast("good", `Compiled ${res.compiled.length} replacement shaders`);
+      load();
+    }
+    setBusy(false);
+  };
+  const install = async () => {
+    setBusy(true);
+    const plan = await runJob("shaders", "The VI Tweaks shader pack could not be prepared", () => call<Plan>("plan_bundled_shaders", { buildId }));
+    setBusy(false);
+    if (plan) {
+      await review(plan, <p>{name} will load these {info.hlsl_count} HLSL replacement shaders ({info.views_count} RT view maps, {info.interface_count} interfaces) from <code>shader-replace\</code>. Originals are backed up first.</p>);
+      load();
+    }
+  };
+  return (
+    <section className="section">
+      <div className="row between" style={{ flexWrap: "wrap", gap: 10 }}>
+        <div className="row" style={{ flexWrap: "wrap" }}><h2 className="plain">VI Tweaks shader pack</h2><Tag tone="info" icon={Package}>{info.hlsl_count} HLSL</Tag>{info.compiled_count === info.hlsl_count && <Tag tone="good">Ready</Tag>}</div>
+        <div className="row" style={{ flexWrap: "wrap" }}>
+          <Button small icon={FolderOpen} onClick={() => void attempt("Explorer could not open it", () => reveal("bundled-shaders"))}>Open HLSL</Button>
+          <Button small icon={Hammer} busy={busy || shaderJob} blocked={!info.compiler && "Install the Windows SDK (dxc.exe) to compile"} onClick={() => void compile()}>Compile pack</Button>
+          <Button small kind="primary" busy={busy || shaderJob} blocked={!can ? `${name} does not load replacement shaders` : blocked || (!info.compiler && "Install the Windows SDK (dxc.exe) to compile")} onClick={() => void install()}>Install to {name}</Button>
+        </div>
+      </div>
+      <p className="muted prose">Ported VODKA HLSL replacement shaders for VI Tweaks ({info.hlsl_count} shaders across SM 6.6 compute, pixel, vertex, and mesh stages, {info.include_count} <code>.hlsli</code> headers, {info.views_count} <code>.views</code>, {info.interface_count} <code>.interface</code>; {bytes(info.source_bytes)} source). {info.retired_excluded} retired upstream shaders with known issues are excluded. {info.compiled_count > 0 && `${info.compiled_count} / ${info.hlsl_count} compiled cleanly to DXIL.`}</p>
+      <JobBar job="shaders" text={(done, total) => total ? `Compiled ${done} / ${total} HLSL shaders` : "Compiling shaders"} />
+      {!info.compiler && <Note tone="warn">The DirectX shader compiler (dxc.exe) was not found. It comes with the Windows SDK.</Note>}
+      {report && report.errors.length > 0 && report.errors.map((e) => <Note key={e} tone="bad"><pre className="mono selectable" style={{ margin: 0, whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{e}</pre></Note>)}
+      <details style={{ marginTop: 10 }}>
+        <summary className="small muted">Inspect all {info.entries.length} bundled HLSL sources</summary>
+        <div style={{ overflowX: "auto", marginTop: 6 }}>
+          <table className="table">
+            <thead><tr><th>Shader</th><th>Stage</th><th>Sidecars</th><th className="r">HLSL</th><th className="r">DXIL</th></tr></thead>
+            <tbody>
+              {info.entries.map((e) => (
+                <tr key={e.name}>
+                  <td className="mono">{e.name}</td>
+                  <td>{e.stage}</td>
+                  <td>{[e.has_views && ".views", e.has_interface && ".interface"].filter(Boolean).join(", ") || "–"}</td>
+                  <td className="r dim">{bytes(e.source_bytes)}</td>
+                  <td className="r">{e.compiled_bytes != null ? bytes(e.compiled_bytes) : <span className="dim">uncompiled</span>}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </details>
+    </section>
+  );
+}
+
 function Custom({ buildId, can, name, blocked }: { buildId: string; can: boolean; name: string; blocked: string | false }) {
   const [report, setReport] = useState<CompileReport | null>(null);
   const [busy, setBusy] = useState(false);
@@ -214,6 +280,7 @@ export function Shaders() {
         <div className="split-main" style={{ padding: "0 24px 24px" }}>
           {running && <div style={{ marginTop: 14 }}><Note>{build.name} is running, so its cache can be looked at but not changed.</Note></div>}
           {none ? <section className="section"><h2>Cache in use</h2><p>{none}</p></section> : !view ? <Loading>Measuring the cache</Loading> : <Cache view={view} buildId={build.id} blocked={blocked} reload={load} />}
+          <BundledPack buildId={build.id} name={build.name} can={!!detail?.can.custom_shaders} blocked={blocked} />
           <Custom buildId={build.id} name={build.name} can={!!detail?.can.custom_shaders} blocked={blocked} />
         </div>
         <aside className="inspector" aria-label="Cache tools">

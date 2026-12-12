@@ -65,6 +65,8 @@ pub struct AppState {
     cancels: Mutex<HashMap<String, Arc<AtomicBool>>>,
     /// Left share of the picture shown without the look, while the user compares.
     pub compare: Mutex<f32>,
+    /// Server-side install folder picked by the user for automated build setup.
+    pub install_dest: Mutex<Option<PathBuf>>,
 }
 
 impl AppState {
@@ -109,6 +111,7 @@ impl AppState {
             client: vi_data::Client::new()?,
             cancels: Mutex::new(HashMap::new()),
             compare: Mutex::new(0.0),
+            install_dest: Mutex::new(None),
         })
     }
 

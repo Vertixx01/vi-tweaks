@@ -7,7 +7,8 @@ use std::collections::BTreeMap;
 use tauri::Manager;
 use vi_core::app_data_root;
 use vi_core::registry::registry;
-use vi_data::github::{latest_release, newer, Release};
+use vi_data::github::{newer, Release};
+use vi_data::github_setup::latest_release_optional;
 
 #[derive(Default, Serialize, Deserialize)]
 struct Saved {
@@ -49,14 +50,25 @@ pub async fn updates(app: AppHandle, refresh: bool) -> Result<Updates, String> {
         (online, s.client.clone())
     };
     let builds = blocking(&app, |s| Ok(s.report.get().builds.clone())).await?;
-    // (build, project to ask, whether the build is made from it)
+    // (build, project to ask, repo, is_based_on, fallback_project, fallback_repo)
     let wanted: Vec<_> = builds
         .iter()
         .filter_map(|b| {
             let family = registry().family(&b.family)?;
             let based_on = family.based_on.as_deref().and_then(|id| registry().family(id));
-            let source = based_on.unwrap_or(family);
-            Some((b, source.name.clone(), source.repo.clone()?, based_on.is_some()))
+            if let Some(repo) = &family.repo {
+                Some((
+                    b,
+                    family.name.clone(),
+                    repo.clone(),
+                    false,
+                    based_on.map(|f| f.name.clone()),
+                    based_on.and_then(|f| f.repo.clone()),
+                ))
+            } else {
+                let upstream = based_on?;
+                Some((b, upstream.name.clone(), upstream.repo.clone()?, true, None, None))
+            }
         })
         .collect();
     let now = chrono::Utc::now().timestamp();
@@ -64,11 +76,17 @@ pub async fn updates(app: AppHandle, refresh: bool) -> Result<Updates, String> {
     if !online {
         problem = refresh.then(|| "Going online is turned off in Settings.".to_string());
     } else if refresh || now - saved.checked_at >= DAY {
-        let repos: std::collections::BTreeSet<&String> = wanted.iter().map(|w| &w.2).collect();
+        let mut repos: std::collections::BTreeSet<&String> = wanted.iter().map(|w| &w.2).collect();
+        for w in &wanted {
+            if let Some(fb) = &w.5 {
+                repos.insert(fb);
+            }
+        }
         let mut failed = Vec::new();
         for repo in repos {
-            match latest_release(&client, repo).await {
-                Ok(r) => drop(saved.releases.insert(repo.clone(), r)),
+            match latest_release_optional(&client, repo).await {
+                Ok(Some(details)) => drop(saved.releases.insert(repo.clone(), details.release)),
+                Ok(None) => drop(saved.releases.remove(repo)),
                 Err(e) => failed.push(format!("{repo}: {e:#}")),
             }
         }
@@ -86,12 +104,18 @@ pub async fn updates(app: AppHandle, refresh: bool) -> Result<Updates, String> {
         checked_at: (saved.checked_at > 0).then_some(saved.checked_at),
         builds: wanted
             .iter()
-            .filter_map(|(b, project, repo, based_on)| {
-                let r = saved.releases.get(repo)?;
+            .filter_map(|(b, project, repo, is_based_on, fb_project, fb_repo)| {
+                let (r, resolved_project, resolved_based_on) = if let Some(r) = saved.releases.get(repo) {
+                    (r, project.clone(), *is_based_on)
+                } else if let (Some(fp), Some(fr)) = (fb_project, fb_repo) {
+                    (saved.releases.get(fr)?, fp.clone(), true)
+                } else {
+                    return None;
+                };
                 Some(Update {
                     build_id: b.id.clone(),
-                    project: project.clone(),
-                    based_on: *based_on,
+                    project: resolved_project,
+                    based_on: resolved_based_on,
                     newer: b.version.as_deref().and_then(|mine| newer(&r.tag, mine)),
                     tag: r.tag.clone(),
                     published_at: r.published_at.clone(),

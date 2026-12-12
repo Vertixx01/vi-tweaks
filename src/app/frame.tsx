@@ -164,7 +164,15 @@ export function Strip() {
       {run ? (
         <div className="state"><b style={{ color: "var(--text)" }}>{run.build_name}</b> <span className="num">running {duration(run.uptime_s)}</span></div>
       ) : <div className="state">{build ? `${build.name} is not running` : "No build chosen"}</div>}
-      {run && <div className="reading"><b className="num">{fixed(run.fps)}</b> fps</div>}
+      {run && (
+        <>
+          <div className="reading">
+            <b className="num">{run.rendered_fps ? `${fixed(run.rendered_fps)} (${fixed(run.fps)})` : fixed(run.fps)}</b> fps
+          </div>
+          {run.frame_time_ms != null && <div className="reading"><b className="num">{run.frame_time_ms.toFixed(1)}</b> ms</div>}
+          {run.total_frames != null && <div className="reading">frames<b className="num">{run.total_frames.toLocaleString()}</b></div>}
+        </>
+      )}
       <Trace frames={trace} />
       <Small name="GPU" value={sensors?.gpu_load} unit="%" />
       <Small name="" value={sensors?.gpu_temp} unit=" °C" />

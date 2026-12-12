@@ -180,6 +180,31 @@ describe("performance display", () => {
     await userEvent.click(within(group).getByRole("radio", { name: "Full" }));
     await waitFor(() => expect(get().config.launch["sample-a"].perf_overlay).toBe("full"));
   });
+  it("configures live HUD with FPS, FG FPS, ms, and Frames directly under vi-tweaks build", async () => {
+    await open("builds");
+    const hudSwitch = await screen.findByRole("switch", { name: "Live performance HUD" });
+    expect(hudSwitch.getAttribute("aria-checked")).toBe("false");
+    await userEvent.click(hudSwitch);
+    await waitFor(() => expect(get().config.launch["sample-a"].perf_hud?.enabled).toBe(true));
+    const metricsGroup = screen.getByRole("group", { name: "Performance HUD metrics" });
+    expect((within(metricsGroup).getByRole("checkbox", { name: "FPS" }) as HTMLInputElement).checked).toBe(true);
+    expect((within(metricsGroup).getByRole("checkbox", { name: "FG FPS" }) as HTMLInputElement).checked).toBe(true);
+    expect((within(metricsGroup).getByRole("checkbox", { name: "ms" }) as HTMLInputElement).checked).toBe(true);
+    expect((within(metricsGroup).getByRole("checkbox", { name: "Frames" }) as HTMLInputElement).checked).toBe(true);
+    await userEvent.click(within(metricsGroup).getByRole("checkbox", { name: "Frames" }));
+    await waitFor(() => expect(get().config.launch["sample-a"].perf_hud?.frames).toBe(false));
+  });
+});
+
+describe("github vi-tweaks-build setup", () => {
+  it("inspects prerequisites and installs vi-tweaks build from GitHub", async () => {
+    await open("builds");
+    await userEvent.click(screen.getByRole("button", { name: "Get vi-tweaks build" }));
+    const dialog = await screen.findByRole("dialog");
+    expect(await within(dialog).findByText("GitHub source build")).toBeTruthy();
+    await userEvent.click(within(dialog).getByRole("button", { name: "Download and set up" }));
+    await waitFor(() => expect(calls("install_vi_tweaks_build")).toHaveLength(1));
+  });
 });
 
 describe("starting up", () => {
@@ -278,6 +303,11 @@ describe("shaders", () => {
     reply("cache_info", () => { throw "No shader cache was found for this build. Start it once first."; });
     await open("shaders");
     expect(await screen.findByText(/No shader cache was found/)).toBeTruthy();
+  });
+  it("offers the ported VI Tweaks HLSL shader pack", async () => {
+    await open("shaders");
+    expect(await screen.findByText("VI Tweaks shader pack")).toBeTruthy();
+    expect(screen.getByText("94 HLSL")).toBeTruthy();
   });
 });
 

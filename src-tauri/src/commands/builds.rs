@@ -126,7 +126,7 @@ pub async fn build_detail(app: AppHandle, build_id: String) -> Result<BuildDetai
                 perf_overlay: vi_adapters::has_perf_overlay(&b),
                 preload: build_preload_plan(&b, Path::new(".")).is_ok(),
                 shader_heap: heap_command(&b).is_some(),
-                custom_shaders: b.paths.shader_replace.is_some(),
+                custom_shaders: vi_shaders::replace_target_dir(&b).is_some(),
                 launch: command.is_some(),
             },
             command,
@@ -516,6 +516,70 @@ pub async fn plan_shaders(app: AppHandle, build_id: String) -> Result<PlanView, 
         anyhow::ensure!(!report.compiled.is_empty(), "There are no shaders that compile yet.");
         let n = report.compiled.len();
         propose_for_build(s, &b, format!("Add {n} of your shaders"), vi_shaders::plan_deploy(&b, &report.compiled)?)
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn bundled_shaders_info(app: AppHandle) -> Result<vi_shaders::ShaderPackInfo, String> {
+    use tauri::Manager;
+    let res = app.path().resource_dir().ok();
+    blocking(&app, move |_| {
+        let Some(dir) = vi_shaders::bundled_replace_dir(res.as_deref()) else {
+            return Ok(vi_shaders::ShaderPackInfo {
+                available: false,
+                compiler: vi_shaders::find_dxc(),
+                hlsl_count: 0,
+                views_count: 0,
+                interface_count: 0,
+                include_count: 0,
+                compiled_count: 0,
+                source_bytes: 0,
+                retired_excluded: 0,
+                entries: Vec::new(),
+            });
+        };
+        vi_shaders::pack_info(&dir, &vi_shaders::bundled_cache_dir())
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn compile_bundled_shaders(app: AppHandle) -> Result<vi_shaders::CompileReport, String> {
+    use tauri::Manager;
+    let res = app.path().resource_dir().ok();
+    let events = app.clone();
+    blocking(&app, move |s| {
+        let dir = vi_shaders::bundled_replace_dir(res.as_deref())
+            .context("VI Tweaks replacement shaders folder was not found beside the app.")?;
+        let cancel = s.cancel_flag("shaders")?;
+        let res_compile = vi_shaders::compile_all_cancellable(&dir, &vi_shaders::bundled_cache_dir(), Some(cancel.as_ref()), |done, total| {
+            let _ = events.emit("job", JobEvent { job: "shaders", done, total: Some(total), detail: Some(format!("Compiling {done} of {total} HLSL shaders")) });
+        });
+        s.job_done("shaders");
+        res_compile
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn plan_bundled_shaders(app: AppHandle, build_id: String) -> Result<PlanView, String> {
+    use tauri::Manager;
+    let res = app.path().resource_dir().ok();
+    let events = app.clone();
+    blocking(&app, move |s| {
+        let b = s.build(&build_id)?;
+        let dir = vi_shaders::bundled_replace_dir(res.as_deref())
+            .context("VI Tweaks replacement shaders folder was not found beside the app.")?;
+        let cancel = s.cancel_flag("shaders")?;
+        let report = vi_shaders::compile_all_cancellable(&dir, &vi_shaders::bundled_cache_dir(), Some(cancel.as_ref()), |done, total| {
+            let _ = events.emit("job", JobEvent { job: "shaders", done, total: Some(total), detail: Some(format!("Compiling {done} of {total} HLSL shaders")) });
+        });
+        s.job_done("shaders");
+        let report = report?;
+        anyhow::ensure!(!report.compiled.is_empty(), "No bundled shaders compiled.");
+        let n = report.compiled.len();
+        propose_for_build(s, &b, format!("Install {n} VI Tweaks replacement shaders"), vi_shaders::plan_deploy(&b, &report.compiled)?)
     })
     .await
 }

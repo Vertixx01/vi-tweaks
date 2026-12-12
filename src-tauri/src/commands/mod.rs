@@ -4,6 +4,7 @@ pub mod app;
 pub mod builds;
 pub mod cache;
 pub mod community;
+pub mod install;
 pub mod libraries;
 pub mod looks;
 pub mod perf;

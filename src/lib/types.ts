@@ -28,6 +28,18 @@ export interface Preset {
   built_in: boolean;
   settings: Look;
 }
+export interface PerfHudOptions {
+  enabled: boolean;
+  corner: "top-left" | "top-right" | "bottom-left" | "bottom-right";
+  fps: boolean;
+  fg_fps: boolean;
+  frame_time_ms: boolean;
+  frames: boolean;
+  low_1: boolean;
+  vram: boolean;
+  gpu: boolean;
+  cpu: boolean;
+}
 export interface LaunchOptions {
   console: "series-x" | "series-s";
   skip_intro: boolean;
@@ -36,6 +48,7 @@ export interface LaunchOptions {
   screen: { id: string; name: string } | null;
   use_hook: boolean;
   perf_overlay: "off" | "simple" | "full";
+  perf_hud?: PerfHudOptions;
 }
 export interface BuildOverride {
   family: string | null;
@@ -177,6 +190,9 @@ export interface RunningBuild {
   status: LinkStatus | null;
   fps: number | null;
   rendered_fps: number | null;
+  frame_time_ms?: number | null;
+  total_frames?: number | null;
+  low_1?: number | null;
   frames: number[];
   window: "borderless" | "bordered" | null;
 }
@@ -376,6 +392,50 @@ export interface LogReport {
   partial: boolean;
 }
 export interface CompileReport { compiler: string | null; compiled: { name: string; bytes: number }[]; errors: string[] }
+export interface ShaderPackEntry {
+  name: string;
+  stage: string;
+  source_bytes: number;
+  compiled_bytes: number | null;
+  has_views: boolean;
+  has_interface: boolean;
+}
+export interface ShaderPackInfo {
+  available: boolean;
+  compiler: string | null;
+  hlsl_count: number;
+  views_count: number;
+  interface_count: number;
+  include_count: number;
+  compiled_count: number;
+  source_bytes: number;
+  retired_excluded: number;
+  entries: ShaderPackEntry[];
+}
+
+export interface ToolCheck { id: string; label: string; available: boolean; detail: string }
+export interface ReleaseOffer { tag: string; asset_name: string; url: string; size: number; sha256: string | null; page_url: string }
+export interface HeadOffer { short_sha: string; committed_at: string | null; url: string }
+export interface ViTweaksBuildStatus {
+  repo: string;
+  online: boolean;
+  mode: "release" | "source";
+  release: ReleaseOffer | null;
+  head: HeadOffer | null;
+  lookup_error: string | null;
+  install_dir: string;
+  already_installed: boolean;
+  has_agility: boolean;
+  can_build_from_source: boolean;
+  tools: ToolCheck[];
+}
+export interface InstallOutcome {
+  cancelled: boolean;
+  build_id: string | null;
+  install_dir: string;
+  log_path: string | null;
+  report: Report;
+}
 
 export interface Summary {
   frames: number;

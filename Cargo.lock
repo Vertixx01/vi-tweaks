@@ -4371,7 +4371,9 @@ dependencies = [
  "vi-runtimes",
  "vi-shaders",
  "vi-tweaks-link",
+ "walkdir",
  "windows 0.58.0",
+ "zip",
 ]
 
 [[package]]

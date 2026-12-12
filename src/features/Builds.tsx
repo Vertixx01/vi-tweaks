@@ -1,14 +1,16 @@
-import { Copy, Ellipsis, FolderOpen, Play, Plus, RefreshCw, ScrollText } from "lucide-react";
+import { Activity, Copy, Download, Ellipsis, FolderOpen, Play, Plus, RefreshCw, ScrollText } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { chooseBuild } from "@/app/frame";
 import { consoles, copy, startBlocked, startBuild } from "@/lib/actions";
 import { call, openUrl, reveal } from "@/lib/api";
-import { ago, sentence } from "@/lib/format";
-import { attempt, checkUpdates, editConfig, go, launchFor, review, runningFor, scan, set, toast, useApp, useBuild } from "@/lib/store";
-import type { Build, BuildDetail, Crash, Display, LogReport, Option, Plan, Report, Start } from "@/lib/types";
+import { ago, bytes, fixed, sentence } from "@/lib/format";
+import { attempt, checkUpdates, DEFAULT_PERF_HUD, editConfig, go, launchFor, review, runningFor, scan, set, toast, useApp, useBuild } from "@/lib/store";
+import type { Build, BuildDetail, Crash, Display, InstallOutcome, LaunchOptions, LogReport, Option, PerfHudOptions, Plan, Report, Start, ViTweaksBuildStatus } from "@/lib/types";
 import { Button, Empty, Head, IconButton, Loading, Menu, Note, RightClick, SearchBox, Segments, Select, Setting, Switch, Tag } from "@/ui";
+import { Dialog } from "@/ui/layers";
 import { OutputLog } from "@/ui/log";
 import { Controls } from "./Controls";
+import { JobBar, runJob } from "./job";
 import { keyOf, OptionRow, SaveEdits, useEdits } from "./options";
 
 const sureness: Record<Build["confidence"], { tone: "good" | "warn" | "info"; text: string; tip: string }> = {
@@ -99,6 +101,7 @@ function Starting({ build, detail }: { build: Build; detail: BuildDetail }) {
           <Segments label="Performance display" value={options.perf_overlay} change={(perf_overlay) => change({ perf_overlay })} choices={[{ value: "off", label: "Off" }, { value: "simple", label: "Simple" }, { value: "full", label: "Full" }]} />
         </Setting>
       )}
+      <PerfHudControls build={build} detail={detail} />
       <Setting title="Live picture controls" about={
         detail.can.live_look === "native" ? "Built into this build. Nothing needs to be loaded." :
         detail.can.live_look === "hook" ? "Loads the VI Tweaks library into this build so the Picture and HDR pages can work while you play." :
@@ -249,6 +252,176 @@ function Output({ build }: { build: Build }) {
   );
 }
 
+const HUD_METRICS: { key: keyof Omit<PerfHudOptions, "enabled" | "corner">; label: string }[] = [
+  { key: "fps", label: "FPS" },
+  { key: "fg_fps", label: "FG FPS" },
+  { key: "frame_time_ms", label: "ms" },
+  { key: "frames", label: "Frames" },
+  { key: "low_1", label: "1% low" },
+  { key: "vram", label: "VRAM" },
+  { key: "gpu", label: "GPU %" },
+  { key: "cpu", label: "CPU %" },
+];
+
+function PerfHudControls({ build, detail, includeCornerPanel = false }: { build: Build; detail: BuildDetail | null; includeCornerPanel?: boolean }) {
+  const options = useApp((s) => launchFor(s.config, build.id));
+  const running = useApp((s) => runningFor(s, build.id));
+  const hud = options.perf_hud ?? DEFAULT_PERF_HUD;
+  const saveLaunch = (patch: Partial<LaunchOptions>) =>
+    void editConfig((c) => ({ ...c, launch: { ...c.launch, [build.id]: { ...launchFor(c, build.id), ...patch } } }));
+  const saveHud = (patch: Partial<PerfHudOptions>) => saveLaunch({ perf_hud: { ...hud, ...patch } });
+  const gameFps = running?.rendered_fps ?? running?.fps ?? null;
+  const fgFps = running?.rendered_fps != null ? running.fps : null;
+  return (
+    <div className="stack" style={{ gap: 10 }}>
+      {includeCornerPanel && detail?.can.perf_overlay && (
+        <Setting title="Build performance panel (F9)" about="Starts the build's native D3D12 corner panel with FPS, (FG FPS), ms, and hardware usage. Toggle in-game with F9.">
+          <Segments label="Build corner panel" value={options.perf_overlay} change={(perf_overlay) => saveLaunch({ perf_overlay })}
+            choices={[{ value: "off", label: "Off" }, { value: "simple", label: "Simple" }, { value: "full", label: "Full" }]} />
+        </Setting>
+      )}
+      <Setting title="Performance HUD overlay" about="Live transparent click-through overlay over the game window showing FPS, FG FPS, frame time (ms), total frames, and selected hardware counters. Updates live while playing.">
+        <div className="row">
+          <Select label="HUD corner" value={hud.corner} change={(v) => saveHud({ corner: v as PerfHudOptions["corner"] })}
+            choices={[
+              { value: "top-left", label: "Top left" },
+              { value: "top-right", label: "Top right" },
+              { value: "bottom-left", label: "Bottom left" },
+              { value: "bottom-right", label: "Bottom right" },
+            ]} />
+          <Switch label="Live performance HUD" on={hud.enabled} change={(enabled) => saveHud({ enabled })} />
+        </div>
+      </Setting>
+      <div className="setting" style={{ alignItems: "flex-start" }}>
+        <div className="what">
+          <h3>HUD counters</h3>
+          <p>Choose which counters appear on screen when the live HUD is on.</p>
+        </div>
+        <div role="group" aria-label="Performance HUD metrics"
+          style={{ display: "grid", gridTemplateColumns: "repeat(4, minmax(82px, auto))", gap: "8px 16px" }}>
+          {HUD_METRICS.map((m) => (
+            <label key={m.key} className="row" style={{ gap: 7, cursor: "pointer" }}>
+              <input type="checkbox" className="check" checked={hud[m.key]} onChange={() => saveHud({ [m.key]: !hud[m.key] })} />
+              <span className="muted">{m.label}</span>
+            </label>
+          ))}
+        </div>
+      </div>
+      {running && (
+        <div className="row small muted" style={{ flexWrap: "wrap", gap: 14, padding: "6px 12px", borderRadius: "var(--r-s)", background: "var(--bg-inset)", border: "1px solid var(--line)" }}>
+          <span className="row" style={{ gap: 5 }}><Activity size={13} />Live:</span>
+          <span>FPS <b className="num" style={{ color: "var(--text-strong)" }}>{fixed(gameFps, 1)}</b></span>
+          <span>FG FPS <b className="num" style={{ color: "var(--text-strong)" }}>{fgFps != null ? fixed(fgFps, 1) : running.fps != null ? "off" : "–"}</b></span>
+          <span>ms <b className="num" style={{ color: "var(--text-strong)" }}>{fixed(running.frame_time_ms, 1)}</b></span>
+          <span>Frames <b className="num" style={{ color: "var(--text-strong)" }}>{running.total_frames != null ? running.total_frames.toLocaleString() : "–"}</b></span>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function InstallViTweaksDialog({ open, close, onInstalled }: { open: boolean; close: () => void; onInstalled: (id: string | null, report: Report) => void }) {
+  const [status, setStatus] = useState<ViTweaksBuildStatus | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [fast, setFast] = useState(true);
+  const [agility, setAgility] = useState(true);
+  const [outcome, setOutcome] = useState<InstallOutcome | null>(null);
+  const busy = useApp((s) => !!s.jobs["install-build"]);
+
+  const refresh = useCallback(async () => {
+    setLoading(true);
+    const s = await attempt("Could not inspect setup prerequisites", () => call<ViTweaksBuildStatus>("vi_tweaks_build_status"));
+    if (s) setStatus(s);
+    setLoading(false);
+  }, []);
+
+  useEffect(() => {
+    if (open) {
+      setOutcome(null);
+      void refresh();
+    }
+  }, [open, refresh]);
+
+  const chooseDir = async () => {
+    const picked = await attempt("Folder was not changed", () => call<string | null>("pick_vi_tweaks_build_folder"));
+    if (picked && status) setStatus({ ...status, install_dir: picked });
+  };
+
+  const startInstall = async () => {
+    const res = await runJob("install-build", "vi-tweaks build setup failed", () =>
+      call<InstallOutcome>("install_vi_tweaks_build", { fast, installAgility: agility }),
+    );
+    if (!res) return;
+    setOutcome(res);
+    if (!res.cancelled) {
+      onInstalled(res.build_id, res.report);
+      toast("good", "vi-tweaks build is ready", `Installed in ${res.install_dir}`);
+      close();
+    }
+  };
+
+  const blocked = !status
+    ? "Checking tools"
+    : !status.online
+      ? "Turn on Going online in Settings first"
+      : status.mode === "source" && !status.can_build_from_source
+        ? "Install the missing build tools listed below first"
+        : false;
+
+  return (
+    <Dialog wide title="Download and set up vi-tweaks build" open={open} close={() => !busy && close()}
+      foot={<>
+        {!busy && <Button onClick={close}>Close</Button>}
+        {!busy && <Button kind="primary" icon={Download} blocked={blocked} onClick={() => void startInstall()}>{status?.already_installed ? "Update / Reinstall" : "Download and set up"}</Button>}
+      </>}>
+      <div className="stack">
+        <p className="muted">Downloads <code>Vertixx01/vi-tweaks-build</code> from GitHub, compiles/extracts the build and ported HLSL replacement shaders into your chosen folder, installs Direct3D 12 Agility SDK if needed, and selects it automatically.</p>
+        {loading && !status ? <Loading>Checking GitHub and build tools</Loading> : status && (
+          <>
+            {!status.online && <Note tone="warn">Going online is turned off in Settings. Turn it on to download from GitHub.</Note>}
+            {status.lookup_error && <Note tone="warn">GitHub check note: {status.lookup_error}</Note>}
+            <Setting title="Source" about={status.mode === "release" ? `GitHub release ${status.release?.tag} (${status.release?.asset_name})` : `Builds directly from GitHub source (${status.repo}${status.head ? ` @ ${status.head.short_sha}` : ""}) because no prebuilt release zip is published yet.`}>
+              <div className="row">
+                <Tag tone="info">{status.mode === "release" ? `Release ${status.release?.tag}` : "GitHub source build"}</Tag>
+                {status.release && <span className="dim small">{bytes(status.release.size)}</span>}
+              </div>
+            </Setting>
+            <Setting title="Install folder" about={status.already_installed ? "An existing vi-tweaks-build.exe here will be updated cleanly while keeping your runtimes." : "Where vi-tweaks-build.exe and its shader-replace folder will be placed."}>
+              <div className="row">
+                <span className="mono small clip" style={{ maxWidth: 320 }} title={status.install_dir}>{status.install_dir}</span>
+                <Button small icon={FolderOpen} blocked={busy && "Wait for setup to finish"} onClick={() => void chooseDir()}>Choose</Button>
+              </div>
+            </Setting>
+            {status.mode === "source" && (
+              <Setting title="Quick compile (-Fast)" about="Skips full link-time optimization so building from source finishes much sooner with negligible speed difference.">
+                <Switch label="Quick compile" on={fast} change={setFast} disabled={busy} />
+              </Setting>
+            )}
+            <Setting title="Set up Direct3D 12 runtime" about={status.has_agility ? "D3D12Core.dll is already present beside the build." : "Downloads Microsoft Direct3D 12 Agility SDK 1.620.2 (SHA-256 & Microsoft signature verified) into D3D12\\ so the build can start right away."}>
+              <Switch label="Set up Direct3D 12 runtime" on={agility} change={setAgility} disabled={busy} />
+            </Setting>
+            {status.mode === "source" && (
+              <details open={!status.can_build_from_source}>
+                <summary className="small muted">Source build prerequisites ({status.tools.filter((t) => t.available).length} / {status.tools.length} ready)</summary>
+                <div className="stack" style={{ gap: 6, marginTop: 8 }}>
+                  {status.tools.map((t) => (
+                    <div key={t.id} className="row between" style={{ gap: 8 }}>
+                      <Tag tone={t.available ? "good" : "warn"}>{t.label}</Tag>
+                      <span className="dim small mono clip" title={t.detail}>{t.detail}</span>
+                    </div>
+                  ))}
+                </div>
+              </details>
+            )}
+            <JobBar job="install-build" text={(done, total) => total ? `${bytes(done)} / ${bytes(total)}` : "Preparing"} />
+            {outcome?.cancelled && <Note tone="info">Setup was stopped. {outcome.log_path && `Log saved at ${outcome.log_path}`}</Note>}
+          </>
+        )}
+      </div>
+    </Dialog>
+  );
+}
+
 type Tab = "options" | "controls" | "starting" | "identity" | "output";
 
 export function Builds() {
@@ -270,16 +443,23 @@ export function Builds() {
   }, [build]);
   useEffect(() => { setDetail(null); load(); }, [build?.id]);
   useEffect(load, [launch, load]);
+  const [installing, setInstalling] = useState(false);
   const add = async () => {
     const r = await attempt("That build was not added", () => call<Report | null>("add_build"));
     if (r) { set({ report: r }); chooseBuild(r.builds.at(-1)!.id); }
   };
-  const tools = <><Button icon={Plus} onClick={() => void add()}>Add a build</Button><Button icon={RefreshCw} busy={scanning} onClick={() => void scan()}>{scanning ? "Scanning" : "Scan"}</Button></>;
+  const tools = <>
+    <Button icon={Download} kind="primary" onClick={() => setInstalling(true)}>Get vi-tweaks build</Button>
+    <Button icon={Plus} onClick={() => void add()}>Add a build</Button>
+    <Button icon={RefreshCw} busy={scanning} onClick={() => void scan()}>{scanning ? "Scanning" : "Scan"}</Button>
+  </>;
+  const installer = <InstallViTweaksDialog open={installing} close={() => setInstalling(false)} onInstalled={(id, next) => { set({ report: next }); if (id) chooseBuild(id); void checkUpdates(true); }} />;
   if (!report.builds.length) {
-    return <><Head title="Builds" /><Empty title={scanning ? "Looking for builds" : "No builds found"} actions={tools}>{scanning ? "This reads a few well-known folders and the ones you added. It takes a few seconds." : "Point VI Tweaks at a build's program, or add its folder in Settings and scan again."}</Empty></>;
+    return <><Head title="Builds" /><Empty title={scanning ? "Looking for builds" : "No builds found"} actions={tools}>{scanning ? "This reads a few well-known folders and the ones you added. It takes a few seconds." : "Download and set up vi-tweaks build automatically from GitHub, point VI Tweaks at a build's program, or add a search folder in Settings."}</Empty>{installer}</>;
   }
   return (
     <>
+      {installer}
       <Head title="Builds" actions={tools}>{report.builds.length === 1 ? "1 build" : `${report.builds.length} builds`} on this PC. The one you pick here is used on every page.</Head>
       <div className="page-body flush">
         <div role="list" aria-label="Builds" style={{ width: 272, flex: "none", overflowY: "auto", borderRight: "1px solid var(--line)" }}>
@@ -317,7 +497,17 @@ export function Builds() {
             <NewVersion build={build} />
             {startBlocked(build) && !running.length && <div style={{ padding: "12px 24px 0" }}><Note tone="warn">{startBlocked(build)}.</Note></div>}
             {error ? <Empty title="This build's options could not be read" actions={<Button onClick={load}>Try again</Button>}>{error}</Empty> : !detail ? <Loading>Reading the build</Loading> :
-              tab === "options" ? <Options key={build.id} build={build} detail={detail} reload={load} /> : tab === "controls" ? <Controls key={build.id} build={build} /> : tab === "starting" ? <Starting build={build} detail={detail} /> :
+              tab === "options" ? (
+                <div className="grow" style={{ display: "flex", flexDirection: "column", minHeight: 0 }}>
+                  {(build.family === "vi-tweaks-build" || detail.can.perf_overlay) && (
+                    <section className="section" style={{ padding: "12px 24px", borderBottom: "1px solid var(--line)", flex: "none" }}>
+                      <h3 style={{ marginBottom: 6 }}>Performance display</h3>
+                      <PerfHudControls build={build} detail={detail} includeCornerPanel />
+                    </section>
+                  )}
+                  <Options key={build.id} build={build} detail={detail} reload={load} />
+                </div>
+              ) : tab === "controls" ? <Controls key={build.id} build={build} /> : tab === "starting" ? <Starting build={build} detail={detail} /> :
               tab === "identity" ? <Identity build={build} /> : <Output build={build} />}
           </div>
         ) : <Empty title="Choose a build">Pick one on the left to see its options.</Empty>}

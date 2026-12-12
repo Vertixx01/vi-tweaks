@@ -17,7 +17,7 @@ pub mod screens;
 pub mod window_manager;
 
 pub use config::{
-    app_data_root, config_path, load_config, save_config, AppConfig, Appearance, BuildOverride, LaunchOptions,
+    app_data_root, config_path, load_config, save_config, AppConfig, Appearance, BuildOverride, LaunchOptions, PerfHudOptions,
 };
 pub use discovery::{
     discover_in_roots, discover_workspace, inspect_game_dir, Component, Confidence, DetectedBuild, DiscoveryReport,

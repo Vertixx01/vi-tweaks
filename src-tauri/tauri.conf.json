@@ -41,6 +41,9 @@
   "bundle": {
     "active": false,
     "targets": "all",
+    "resources": {
+      "../shaders/replace/*": "shaders/replace/"
+    },
     "icon": [
       "icons/icon.ico",
       "icons/icon.png"

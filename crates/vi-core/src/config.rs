@@ -20,6 +20,40 @@ pub struct BuildOverride {
     pub confirmed: bool,
 }
 
+/// Which metrics appear in VI Tweaks' customizable in-game performance HUD.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct PerfHudOptions {
+    pub enabled: bool,
+    /// "top-left", "top-right", "bottom-left", or "bottom-right".
+    pub corner: String,
+    pub fps: bool,
+    pub fg_fps: bool,
+    pub frame_time_ms: bool,
+    pub frames: bool,
+    pub low_1: bool,
+    pub vram: bool,
+    pub gpu: bool,
+    pub cpu: bool,
+}
+
+impl Default for PerfHudOptions {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            corner: "top-left".into(),
+            fps: true,
+            fg_fps: true,
+            frame_time_ms: true,
+            frames: true,
+            low_1: false,
+            vram: false,
+            gpu: false,
+            cpu: false,
+        }
+    }
+}
+
 /// How a build is started. Graphics options live in the build's own settings file, not here.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -37,11 +71,22 @@ pub struct LaunchOptions {
     pub use_hook: bool,
     /// The build's own panel of frame rates and times: "off", "simple" or "full".
     pub perf_overlay: String,
+    /// Customizable VI Tweaks performance HUD metrics (FPS, FG FPS, ms, frames, etc.).
+    pub perf_hud: PerfHudOptions,
 }
 
 impl Default for LaunchOptions {
     fn default() -> Self {
-        Self { console: "series-x".into(), skip_intro: true, stream_budget_mb: None, borderless: false, screen: None, use_hook: false, perf_overlay: "off".into() }
+        Self {
+            console: "series-x".into(),
+            skip_intro: true,
+            stream_budget_mb: None,
+            borderless: false,
+            screen: None,
+            use_hook: false,
+            perf_overlay: "off".into(),
+            perf_hud: PerfHudOptions::default(),
+        }
     }
 }
 
@@ -124,6 +169,11 @@ impl AppConfig {
             p
         }));
         self.presets = presets;
+        for opts in self.launch.values_mut() {
+            if !matches!(opts.perf_hud.corner.as_str(), "top-left" | "top-right" | "bottom-left" | "bottom-right") {
+                opts.perf_hud.corner = "top-left".into();
+            }
+        }
         self
     }
 }
@@ -187,6 +237,7 @@ fn migrate_v1(v: &serde_json::Value) -> AppConfig {
             borderless: profile.get("borderless").and_then(|x| x.as_bool()).unwrap_or(d.borderless),
             screen: None,
             perf_overlay: "off".into(),
+            perf_hud: PerfHudOptions::default(),
             use_hook: false,
         });
         cfg.legacy_profiles = v.get("build_profiles").cloned();
@@ -298,5 +349,7 @@ mod tests {
     fn missing_fields_use_defaults() {
         let c: AppConfig = serde_json::from_str(r#"{"version":2}"#).unwrap();
         assert_eq!(c, AppConfig::default());
+        let l: LaunchOptions = serde_json::from_str("{}").unwrap();
+        assert!(!l.perf_hud.enabled && l.perf_hud.fps && l.perf_hud.fg_fps && l.perf_hud.frame_time_ms && l.perf_hud.frames);
     }
 }

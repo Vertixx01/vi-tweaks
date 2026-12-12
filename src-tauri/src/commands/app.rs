@@ -114,6 +114,10 @@ pub fn open_url(url: String) -> Result<(), String> {
 /// Shows one of a fixed set of places in Explorer.
 #[tauri::command]
 pub async fn reveal(app: AppHandle, place: String, build_id: Option<String>) -> Result<(), String> {
+    let res_dir = {
+        use tauri::Manager;
+        app.path().resource_dir().ok()
+    };
     blocking(&app, move |s| {
         let build = build_id.map(|id| s.build(&id)).transpose()?;
         let of = |f: fn(&vi_core::DetectedBuild) -> Option<PathBuf>| build.as_ref().and_then(f);
@@ -123,6 +127,7 @@ pub async fn reveal(app: AppHandle, place: String, build_id: Option<String>) -> 
                 std::fs::create_dir_all(vi_shaders::custom_dir())?;
                 Some(vi_shaders::custom_dir())
             }
+            "bundled-shaders" => vi_shaders::bundled_replace_dir(res_dir.as_deref()),
             "game" => s.config.get().game_dir.clone(),
             "build" => of(|b| Some(b.exe_path.clone())),
             "settings" => of(|b| b.paths.settings.clone()),

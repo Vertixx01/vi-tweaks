@@ -479,6 +479,10 @@ pub fn default_roots() -> Vec<PathBuf> {
     for t in ["%USERPROFILE%\\Desktop", "%USERPROFILE%\\Downloads", "%LOCALAPPDATA%\\minivi-launcher\\builds", "%LOCALAPPDATA%\\AmericasLauncher", "%LOCALAPPDATA%\\vi-tweaks-build"] {
         roots.extend(expand(t));
     }
+    let managed_builds = crate::app_data_root().join("Builds");
+    if !roots.contains(&managed_builds) {
+        roots.push(managed_builds);
+    }
     // Packaged builds usually sit directly in LocalAppData under their own name.
     if let Some(local) = expand("%LOCALAPPDATA%") {
         for entry in std::fs::read_dir(local).into_iter().flatten().flatten() {

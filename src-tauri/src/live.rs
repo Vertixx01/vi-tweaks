@@ -74,6 +74,9 @@ struct RunningView {
     status: Option<StatusView>,
     fps: Option<f64>,
     rendered_fps: Option<f64>,
+    frame_time_ms: Option<f64>,
+    total_frames: Option<u64>,
+    low_1: Option<f64>,
     /// Frame times since the last event.
     frames: Vec<f32>,
     window: Option<&'static str>,
@@ -231,51 +234,67 @@ fn track_processes(app: &AppHandle, state: &AppState) {
     }
 }
 
-fn fps_of(recent: &VecDeque<Frame>) -> (Option<f64>, Option<f64>) {
+struct LiveStats {
+    fps: Option<f64>,
+    rendered_fps: Option<f64>,
+    frame_time_ms: Option<f64>,
+    low_1: Option<f64>,
+}
+
+fn stats_of(recent: &VecDeque<Frame>) -> LiveStats {
     let frames: Vec<Frame> = recent.iter().copied().collect();
     match vi_perf::summarize(&frames) {
-        Some(Summary { fps, rendered_fps, frames, .. }) if frames >= 5 => (Some(fps), rendered_fps),
-        _ => (None, None),
+        Some(Summary { fps, rendered_fps, low_1, frames, .. }) if frames >= 5 => LiveStats {
+            fps: Some(fps),
+            rendered_fps,
+            frame_time_ms: (fps > 0.0).then_some(1000.0 / fps),
+            low_1,
+        },
+        _ => LiveStats { fps: None, rendered_fps: None, frame_time_ms: None, low_1: None },
     }
 }
 
 pub fn spawn(app: AppHandle) {
     std::thread::spawn(move || {
         let mut sampler = SystemSensorSampler::new();
+        let mut last_sensors: Option<SensorSnapshot> = None;
         let mut tick = 0u64;
         loop {
             let began = Instant::now();
             let state = app.state::<AppState>();
             // One bad reading must not end live data for the rest of the session.
-            let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| step(&app, &state, &mut sampler, tick)));
+            let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| step(&app, &state, &mut sampler, &mut last_sensors, tick)));
             tick += 1;
             std::thread::sleep(Duration::from_millis(500).saturating_sub(began.elapsed()));
         }
     });
 }
 
-fn step(app: &AppHandle, state: &AppState, sampler: &mut SystemSensorSampler, tick: u64) {
+fn step(app: &AppHandle, state: &AppState, sampler: &mut SystemSensorSampler, last_sensors: &mut Option<SensorSnapshot>, tick: u64) {
     if tick.is_multiple_of(4) {
         track_processes(app, state);
     }
     let seen = app.get_webview_window("main").is_some_and(|w| !w.is_minimized().unwrap_or(false));
     let recording = state.recorder.get().is_some();
+    let config = state.config.get().clone();
+    let hud_wanted = state.running.get().values().any(|r| config.launch_for(&r.build_id).perf_hud.enabled);
 
-    if tick.is_multiple_of(2) && (seen || recording) {
+    if tick.is_multiple_of(2) && (seen || recording || hud_wanted) {
         let hardware = state.hardware().ok();
         let snapshot = sampler.poll(hardware.as_ref().and_then(|h| h.gpus.get(h.primary_gpu_index)));
         if let Some(r) = state.recorder.get().as_mut() {
             let t = r.since.elapsed().as_secs_f32();
             r.sensors.push(sample(t, &snapshot));
         }
+        *last_sensors = Some(snapshot.clone());
         if seen {
             let _ = app.emit("sensors", &snapshot);
         }
     }
 
-    let config = state.config.get().clone();
     let compare = *state.compare.get();
     let mut views = Vec::new();
+    let mut hud_payload: Option<crate::hud::HudPayload> = None;
     for (pid, r) in state.running.get().iter_mut() {
         if r.link.is_none() {
             // A build started elsewhere makes its own link, named after its process.
@@ -291,7 +310,8 @@ fn step(app: &AppHandle, state: &AppState, sampler: &mut SystemSensorSampler, ti
             missed = link.drain_frames(&mut r.cursor, &mut fresh);
         }
         let windows = find_game_windows(&[*pid]);
-        if let (Some(wish), Some(w)) = (r.window.clone(), windows.iter().max_by_key(|w| w.width * w.height).filter(|w| w.width > 200)) {
+        let primary_win = windows.iter().max_by_key(|w| w.width * w.height);
+        if let (Some(wish), Some(w)) = (r.window.clone(), primary_win.filter(|w| w.width > 200)) {
             let screen = wish.screen.as_ref().and_then(|s| find_screen(&s.id));
             let done = match &screen {
                 _ if wish.borderless && w.mode == WindowMode::Bordered => apply_borderless(w.hwnd, screen.as_ref()),
@@ -329,8 +349,35 @@ fn step(app: &AppHandle, state: &AppState, sampler: &mut SystemSensorSampler, ti
         if fresh.is_empty() && tick.is_multiple_of(8) {
             r.recent.clear();
         }
-        let (fps, rendered_fps) = fps_of(&r.recent);
+        let stats = stats_of(&r.recent);
+        let total_frames = r.link.as_ref().map(|l| l.frame_count());
         let sent = r.link.as_ref().and_then(|l| l.read_config()).map(|(_, n)| n);
+        let status = r.link.as_ref().and_then(|l| l.read_status()).filter(|s| s.producer != 0).map(|s| describe(&s, sent));
+        if hud_payload.is_none() {
+            let hud_opts = config.launch_for(&r.build_id).perf_hud;
+            if hud_opts.enabled {
+                if let Some(w) = primary_win {
+                    let (game_fps, fg_fps) = match (stats.rendered_fps, stats.fps) {
+                        (Some(base), total) => (Some(base), total),
+                        (None, total) => (total, None),
+                    };
+                    hud_payload = Some(crate::hud::HudPayload {
+                        target_hwnd: w.hwnd,
+                        rect: (w.left, w.top, w.left + w.width, w.top + w.height),
+                        options: hud_opts,
+                        fps: game_fps,
+                        fg_fps,
+                        ms: stats.frame_time_ms,
+                        frames: total_frames,
+                        low_1: stats.low_1,
+                        vram_used_mb: status.as_ref().and_then(|s| s.vram_used_mb).or_else(|| last_sensors.as_ref().and_then(|s| s.vram_used_mb.value().copied().map(|v| v as f32))),
+                        vram_budget_mb: status.as_ref().and_then(|s| s.vram_budget_mb).or_else(|| last_sensors.as_ref().and_then(|s| s.vram_total_mb.value().copied().map(|v| v as f32))),
+                        gpu_load: last_sensors.as_ref().and_then(|s| s.gpu_load.value().copied()),
+                        cpu_load: last_sensors.as_ref().and_then(|s| s.cpu_load.value().copied()),
+                    });
+                }
+            }
+        }
         views.push(RunningView {
             pid: *pid,
             build_id: r.build_id.clone(),
@@ -338,13 +385,17 @@ fn step(app: &AppHandle, state: &AppState, sampler: &mut SystemSensorSampler, ti
             ours: r.child.is_some(),
             uptime_s: r.since.elapsed().as_secs(),
             linked: r.link.is_some(),
-            status: r.link.as_ref().and_then(|l| l.read_status()).filter(|s| s.producer != 0).map(|s| describe(&s, sent)),
-            fps,
-            rendered_fps,
+            status,
+            fps: stats.fps,
+            rendered_fps: stats.rendered_fps,
+            frame_time_ms: stats.frame_time_ms,
+            total_frames,
+            low_1: stats.low_1,
             frames: fresh.iter().map(|f| f.ms).collect(),
-            window: windows.iter().max_by_key(|w| w.width * w.height).map(|w| if w.mode == WindowMode::Borderless { "borderless" } else { "bordered" }),
+            window: primary_win.map(|w| if w.mode == WindowMode::Borderless { "borderless" } else { "bordered" }),
         });
     }
+    crate::hud::update(hud_payload);
     if seen {
         let recording = state.recorder.get().as_ref().map(|r| RecorderView {
             pid: r.pid,
