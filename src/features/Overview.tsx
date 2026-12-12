@@ -25,7 +25,7 @@ function useChecklist(detail: BuildDetail | null): Item[] {
   else out.push({ tone: "good", title: "Game folder ready", body: config.game_dir });
   if (build.confidence === "low") out.push({ tone: "warn", title: "Not sure which build this is", body: "Options may be missing until you confirm it.", page: "builds", action: "Confirm" });
   if (gpu && build.vendors.length && !build.vendors.includes(gpu.vendor.toLowerCase())) out.push({ tone: "bad", title: "Made for another card", body: `${build.family_name} supports ${build.vendors.join(" and ").toUpperCase()}, and you have ${gpu.name}.` });
-  if (gpu && entry?.vram_gb && gpu.dedicated_vram_mb / 1024 + 0.3 < entry.vram_gb) out.push({ tone: "warn", title: "Graphics memory is tight", body: `Testers used about ${entry.vram_gb.toFixed(1)} GB and your card has ${gb(gpu.dedicated_vram_mb)}. Expect stutter at high settings.`, page: "optimize", action: "Reduce it" });
+  if (gpu && entry?.vram_gb && gpu.dedicated_vram_mb / 1024 + 0.3 < entry.vram_gb) out.push({ tone: "warn", title: "Graphics memory is tight", body: `Testers used about ${entry.vram_gb.toFixed(1)} GB and your card has ${Math.round(gpu.dedicated_vram_mb / 1024)} GB. Expect stutter at high settings.`, page: "optimize", action: "Reduce it" });
   if (detail && detail.settings.options.length) {
     const n = detail.settings.options.filter((o) => o.current !== "default").length;
     out.push({ tone: "good", title: `${detail.settings.options.length} options available`, body: n ? `${n} changed from default.` : "All at default.", page: "builds", action: "Open" });
@@ -33,6 +33,7 @@ function useChecklist(detail: BuildDetail | null): Item[] {
   if (detail) out.push(detail.can.live_look
     ? { tone: "good", title: "Live picture controls available", body: detail.can.live_look === "native" ? "Built into this build." : "Through the VI Tweaks library.", page: "picture", action: "Open" }
     : { tone: "info", title: "No live picture controls", body: "This build cannot load the VI Tweaks library. Its own options still work." });
+  if (build.launch === "larp" && !build.components.length) out.push({ tone: "warn", title: "No upscaling libraries beside this build", body: "DLSS, FSR and frame generation stay unavailable until you add them.", page: "upscaling", action: "Add them" });
   const order: Tone[] = ["bad", "warn", "info", "good"];
   return out.sort((a, b) => order.indexOf(a.tone) - order.indexOf(b.tone));
 }

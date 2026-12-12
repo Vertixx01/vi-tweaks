@@ -1,7 +1,6 @@
 import { ArrowRight, ExternalLink, RefreshCw } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { call, openUrl } from "@/lib/api";
-import { gb } from "@/lib/format";
 import { attempt, confirm, editConfig, go, review, runningFor, toast, useApp, useBuild } from "@/lib/store";
 import type { Plan, Recommendation } from "@/lib/types";
 import { Button, Empty, Head, Loading, Note, Segments, Source, Tag } from "@/ui";
@@ -89,7 +88,7 @@ export function Optimize() {
   return (
     <>
       <Head title="Optimize" actions={<><Segments label="Goal" value={goal} change={(g) => { lastGoal = g; setGoal(g); }} choices={goals} /><Button icon={RefreshCw} onClick={load} aria-label="Check again" /></>}>
-        {gpu ? <>For {gpu.name} with {gb(gpu.dedicated_vram_mb)}{screen && `, showing ${screen.width}×${screen.height} at ${screen.refresh_hz} Hz`}. Only options {build.name} really has.</> : "Reading your hardware."}
+        {gpu ? <>For {gpu.name} with {Math.round(gpu.dedicated_vram_mb / 1024)} GB{screen && `, showing ${screen.width}×${screen.height} at ${screen.refresh_hz} Hz`}. Only options {build.name} really has.</> : "Reading your hardware."}
       </Head>
       <div className="page-body flush">
         <div className="grow" style={{ display: "flex", flexDirection: "column", minHeight: 0 }}>

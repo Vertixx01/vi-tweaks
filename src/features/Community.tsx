@@ -158,13 +158,13 @@ export function Community() {
       </div>
       <div className="page-body flush">
         <div className="split-main">
-          <table className="table">
-            <thead><tr><th style={{ width: 36 }}><span className="dim" /></th><th>Build</th>{columns.map((c) => (
+          <table className="table builds">
+            <thead><tr><th style={{ width: 36, paddingRight: 0 }}><span className="dim" /></th><th>Build</th>{columns.map((c) => (
               <th key={c.key} className="r" aria-sort={sort === c.key ? "descending" : undefined}><Tip text={c.tip}><button onClick={() => setSort(c.key)} style={sort === c.key ? { color: "var(--text)" } : undefined}>{c.name}{sort === c.key && <ArrowDown aria-hidden />}</button></Tip></th>
             ))}</tr></thead>
             <tbody>{rows.map((r) => (
               <tr key={r.b.id} aria-selected={r === shown} onClick={() => setOpen(r.b.id)}>
-                <td onClick={(e) => e.stopPropagation()}><input type="checkbox" aria-label={`Compare ${r.b.name}`} checked={picked.includes(r.b.id)} disabled={!picked.includes(r.b.id) && picked.length >= 4}
+                <td onClick={(e) => e.stopPropagation()}><input type="checkbox" className="check" aria-label={`Compare ${r.b.name}`} checked={picked.includes(r.b.id)} disabled={!picked.includes(r.b.id) && picked.length >= 4}
                   style={{ accentColor: "var(--accent)" }} onChange={(e) => setPicked((p) => (e.target.checked ? [...p, r.b.id] : p.filter((x) => x !== r.b.id)))} /></td>
                 <td><button onClick={() => setOpen(r.b.id)}><b>{r.b.name}</b></button>{" "}{yours(r.b.id) && <Tag tone="good" tip={yours(r.b.id)}>Installed</Tag>}{r.b.status !== "testing" && <span className="dim small"> {r.b.status}</span>}<div className="dim small">Ray tracing {rtText(r.rt)}</div></td>
                 {columns.map((c) => <td key={c.key} className="r">{c.show(r)}</td>)}

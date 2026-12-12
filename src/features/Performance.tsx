@@ -1,9 +1,9 @@
 import { Circle, Copy, FileDown, Pencil, Square, Trash2 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { copy } from "@/lib/actions";
+import { copy, stopRecording } from "@/lib/actions";
 import { call } from "@/lib/api";
 import { ago, duration, fixed, gb } from "@/lib/format";
-import { attempt, confirm, get, set, toast, useApp } from "@/lib/store";
+import { attempt, confirm, get, toast, useApp } from "@/lib/store";
 import type { Recording, RecordingInfo, SensorSample, Summary } from "@/lib/types";
 import { Button, Empty, Head, IconButton, Loading, Note, RightClick, Segments, Tag, Tip } from "@/ui";
 import { Legend, LineChart, valueAt, type Series } from "@/ui/charts";
@@ -117,6 +117,8 @@ function One({ r }: { r: Recording }) {
   );
 }
 
+/** Finer steps at the slow end, where the rare hitches are. */
+const STEPS = [...Array.from({ length: 99 }, (_, i) => i), ...Array.from({ length: 21 }, (_, i) => 99 + i / 20)];
 function Two({ a, b }: { a: Recording; b: Recording }) {
   const [diff, setDiff] = useState<{ what: string; a: string; b: string }[] | null>(null);
   useEffect(() => {
@@ -128,7 +130,7 @@ function Two({ a, b }: { a: Recording; b: Recording }) {
   // Two runs never line up second by second, so compare how long their frames took, sorted.
   const spread = useMemo(() => [a, b].map((r, i): Series => {
     const sorted = [...r.frames_ms].sort((x, y) => x - y);
-    return { name: i ? "Second" : "First", color: `var(--series-${i + 1})`, points: Array.from({ length: 200 }, (_, k) => [k / 2, sorted[Math.floor(((sorted.length - 1) * k) / 200)]]) };
+    return { name: i ? "Second" : "First", color: `var(--series-${i + 1})`, points: STEPS.map((at) => [at, sorted[Math.floor(((sorted.length - 1) * at) / 100)]]) };
   }), [a, b]);
   const setup = diff?.filter((d) => d.a !== d.b) ?? [];
   return (
@@ -179,10 +181,8 @@ export function Performance() {
 
   const toggle = async () => {
     setBusy(true);
-    if (now) {
-      const id = await attempt("The recording was not saved", () => call<number | null>("record_stop"));
-      if (id) { toast("good", "Recording saved"); set({ lastRecording: id }); await load(); } else if (id === null) toast("info", "The recording was too short to keep");
-    } else if (running[0]) await record(running[0].pid);
+    if (now) await stopRecording();
+    else if (running[0]) await record(running[0].pid);
     setBusy(false);
   };
   const remove = async (r: RecordingInfo) => {

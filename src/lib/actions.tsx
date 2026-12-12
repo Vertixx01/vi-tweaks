@@ -1,6 +1,6 @@
 /** Things more than one page can start. */
 import { call } from "./api";
-import { activeBuild, attempt, confirm, get, go, runningFor, toast } from "./store";
+import { activeBuild, attempt, confirm, get, go, runningFor, set, toast } from "./store";
 import type { Build } from "./types";
 
 /** Why the build cannot be started right now, or null. */
@@ -43,6 +43,14 @@ export async function stopBuild(pid: number, name: string, ours: boolean) {
     const force = await confirm({ title: `${name} cannot be asked to close`, body: <p>{String(e)}</p>, action: "End it now", danger: true });
     if (force) void attempt("It could not be ended", () => call("stop", { pid, force: true }));
   }
+}
+
+export async function stopRecording() {
+  const id = await attempt("The recording was not saved", () => call<number | null>("record_stop"));
+  if (id) {
+    set({ lastRecording: id });
+    toast("good", "Recording saved", undefined, { label: "Show", run: () => go("performance") });
+  } else if (id === null) toast("info", "The recording was too short to keep");
 }
 
 export async function copy(text: string, what = "Copied") {

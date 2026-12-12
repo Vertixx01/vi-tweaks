@@ -3,10 +3,10 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 import { Bell, Check, ChevronDown, Circle, Copy, Minus, PanelLeft, Play, Search, Square, X } from "lucide-react";
 import { DropdownMenu as DM, Popover } from "radix-ui";
 import { useEffect, useState } from "react";
-import { startBlocked, startBuild, stopBuild } from "@/lib/actions";
-import { call, inApp } from "@/lib/api";
+import { startBlocked, startBuild, stopBuild, stopRecording } from "@/lib/actions";
+import { inApp, on } from "@/lib/api";
 import { ago, duration, fixed, gb, known } from "@/lib/format";
-import { attempt, editConfig, go, runningFor, set, useApp, useBuild } from "@/lib/store";
+import { editConfig, go, runningFor, set, useApp, useBuild } from "@/lib/store";
 import type { Sourced } from "@/lib/types";
 import { Button, IconButton, Tip } from "@/ui";
 import { Trace } from "@/ui/charts";
@@ -75,19 +75,21 @@ function Notifications() {
 
 function WindowButtons() {
   const [max, setMax] = useState(false);
+  // Windows itself handles the mouse here, for its Snap Layouts, so it also reports the hover.
+  const [over, setOver] = useState(false);
   useEffect(() => {
     if (!inApp) return;
     const w = getCurrentWindow();
     const read = () => void w.isMaximized().then(setMax);
     read();
-    const off = w.onResized(read);
-    return () => void off.then((f) => f());
+    const off = [w.onResized(read), on<boolean>("maximise-hover", setOver)];
+    return () => off.forEach((o) => void o.then((f) => f()));
   }, []);
   const act = (f: (w: ReturnType<typeof getCurrentWindow>) => void) => () => inApp && f(getCurrentWindow());
   return (
     <div className="window-buttons">
       <button aria-label="Minimise" onClick={act((w) => void w.minimize())}><Minus size={15} strokeWidth={1.4} /></button>
-      <button aria-label={max ? "Restore" : "Maximise"} id="maximise" onClick={act((w) => void w.toggleMaximize())}>
+      <button aria-label={max ? "Restore" : "Maximise"} className={over ? "over" : undefined} onClick={act((w) => void w.toggleMaximize())}>
         {max ? <Copy size={13} strokeWidth={1.4} style={{ transform: "scaleX(-1)" }} /> : <Square size={12} strokeWidth={1.4} />}
       </button>
       <button aria-label="Close" className="close" onClick={act((w) => void w.close())}><X size={16} strokeWidth={1.4} /></button>
@@ -159,7 +161,7 @@ export function Strip() {
       <div className="reading">VRAM<b className="num">{used !== null && total !== null ? `${(used / 1024).toFixed(1)} / ${gb(total)}` : "–"}</b></div>
       <Small name="CPU" value={sensors?.cpu_load} unit="%" />
       {recording && (
-        <Button small icon={Circle} onClick={() => void attempt("The recording was not saved", () => call("record_stop"))} style={{ color: "var(--bad)" }}>
+        <Button small icon={Circle} onClick={() => void stopRecording()} style={{ color: "var(--bad)" }}>
           <span className="num">Stop recording {duration(recording.seconds)}</span>
         </Button>
       )}

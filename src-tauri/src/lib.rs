@@ -1,5 +1,6 @@
 mod commands;
 mod live;
+mod snap;
 mod state;
 mod window;
 
@@ -22,6 +23,7 @@ pub fn run() {
         .setup(|app| {
             if let Some(w) = app.get_webview_window("main") {
                 window::restore(&w);
+                snap::attach(&w);
             }
             live::spawn(app.handle().clone());
             Ok(())
@@ -33,6 +35,11 @@ pub fn run() {
             }
         })
         .on_window_event(|w, event| match event {
+            tauri::WindowEvent::Resized(_) | tauri::WindowEvent::ScaleFactorChanged { .. } => {
+                if let Ok(h) = w.hwnd() {
+                    snap::place(windows::Win32::Foundation::HWND(h.0));
+                }
+            }
             tauri::WindowEvent::CloseRequested { .. } => window::save(w),
             // Keep a recording that was still going when the window closed.
             tauri::WindowEvent::Destroyed => drop(live::finish_recording(&w.state::<AppState>())),

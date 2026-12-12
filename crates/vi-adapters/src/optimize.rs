@@ -133,10 +133,14 @@ pub fn recommend(i: &Input) -> Vec<Recommendation> {
     let best = if rtx { "dlss" } else { "fsr" };
     let upscaler = c.current("upscaler").to_string();
     if matches!(upscaler.as_str(), "default" | "off") || (upscaler == "dlss" && !rtx) {
+        let mut cost = "Uses a little more card memory.".to_string();
+        if i.build.component(best).is_none() {
+            cost += &format!(" It also needs the {} library, which was not found beside this build. The Upscaling page can add it.", best.to_uppercase());
+        }
         c.set("upscaler", if rtx { "Use DLSS upscaling" } else { "Use FSR upscaling" }, &[("upscaler", best)],
             if upscaler == "dlss" { "DLSS needs a GeForce RTX card, which this PC does not have." }
             else { "The game's own upscaler is simpler than what your card supports." },
-            "A steadier, cleaner picture at the same render size.", "Uses a little more card memory.",
+            "A steadier, cleaner picture at the same render size.", &cost,
             "The build's description of this option, and your card.", Origin::Developer);
     }
 

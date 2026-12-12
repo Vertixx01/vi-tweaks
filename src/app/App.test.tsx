@@ -1,0 +1,205 @@
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { App } from "@/app/App";
+import { PAGES } from "@/app/pages";
+import { reply } from "@/dev/test-setup";
+import { startBlocked } from "@/lib/actions";
+import { call } from "@/lib/api";
+import { begin, get, go, set } from "@/lib/store";
+import type { Live } from "@/lib/types";
+
+vi.mock("@/lib/scene", () => ({ testScene: () => Object.assign(document.createElement("canvas"), { width: 160, height: 90 }) }));
+
+const calls = (command: string) => vi.mocked(call).mock.calls.filter(([c]) => c === command).map(([, a]) => a);
+const idle: Live = { running: [], recording: null };
+const running = (build_id: string): Live => ({
+  running: [{ pid: 1, build_id, build_name: "Sample build A", ours: true, uptime_s: 5, linked: true, status: null, fps: 30, rendered_fps: 30, frames: [], window: null }], recording: null,
+});
+async function open(page: Parameters<typeof go>[0]) {
+  render(<App />);
+  act(() => go(page));
+}
+
+beforeEach(async () => {
+  await begin();
+  set({ live: idle, toasts: [], plan: null, ask: null, page: "overview", config: { ...get().config, active_build_id: "sample-a" } });
+});
+
+describe("every page", () => {
+  for (const { id, name } of PAGES.flat()) {
+    it(`${name} opens from the sidebar without breaking`, async () => {
+      render(<App />);
+      fireEvent.click(within(screen.getByRole("navigation")).getByRole("button", { name }));
+      expect(get().page).toBe(id);
+      await act(() => new Promise((r) => setTimeout(r, 250)));
+      expect(screen.queryByText("This page ran into a problem")).toBeNull();
+      expect(screen.getByRole("main").querySelector("h1")).not.toBeNull();
+    });
+  }
+  it("still opens with no builds and no hardware at all", async () => {
+    render(<App />);
+    set({ report: { games: [], builds: [], scanned_roots: [], missing_roots: [] }, hardware: null, sensors: null, community: null });
+    for (const { id } of PAGES.flat()) {
+      act(() => go(id));
+      await act(() => new Promise((r) => setTimeout(r, 80)));
+      expect(screen.queryByText("This page ran into a problem"), id).toBeNull();
+    }
+  });
+  it("can be reached with the keyboard", () => {
+    render(<App />);
+    fireEvent.keyDown(document.body, { key: "4", ctrlKey: true });
+    expect(get().page).toBe("picture");
+    fireEvent.keyDown(document.body, { key: "k", ctrlKey: true });
+    expect(screen.getByRole("dialog")).toBeTruthy();
+  });
+});
+
+describe("starting up", () => {
+  it("says why when the app cannot load", async () => {
+    reply("start", () => { throw "The settings file is locked."; });
+    await begin();
+    render(<App />);
+    expect(screen.getByText("The settings file is locked.")).toBeTruthy();
+    set({ failed: null });
+  });
+  it("explains what stops a build from starting", () => {
+    const [a, , unknown] = get().report.builds;
+    expect(startBlocked(null)).toBe("Choose a build first");
+    expect(startBlocked(unknown)).toContain("does not know how to start");
+    expect(startBlocked(a)).toBeNull();
+    set({ live: running("sample-a") });
+    expect(startBlocked(a)).toBe("It is already running");
+    set({ live: idle, config: { ...get().config, game_dir: null } });
+    expect(startBlocked(a)).toContain("game folder");
+  });
+});
+
+describe("changing a build's files", () => {
+  async function edit() {
+    await open("builds");
+    const search = await screen.findByPlaceholderText(/Search 8 options/);
+    await userEvent.type(search, "render scale");
+    const field = await screen.findByRole("textbox", { name: "Render scale" });
+    await userEvent.clear(field);
+    return field;
+  }
+  it("shows the files first and changes nothing when cancelled", async () => {
+    await userEvent.type(await edit(), "80");
+    await userEvent.click(screen.getByRole("button", { name: "Save 1 change" }));
+    const dialog = await screen.findByRole("dialog");
+    expect(within(dialog).getByText(/settings\.ini/)).toBeTruthy();
+    expect(calls("apply_plan")).toHaveLength(0);
+    await userEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+    expect(calls("apply_plan")).toHaveLength(0);
+    expect(calls("drop_plan")).toHaveLength(1);
+  });
+  it("reports a failed change as failed", async () => {
+    reply("apply_plan", () => { throw "The file changed while you were looking at it."; });
+    await userEvent.type(await edit(), "80");
+    await userEvent.click(screen.getByRole("button", { name: "Save 1 change" }));
+    await userEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Change 1 file" }));
+    expect(await screen.findByText(/The file changed while you were looking/)).toBeTruthy();
+    expect(get().toasts.some((t) => t.tone === "good")).toBe(false);
+  });
+  it("does not save a value outside its range", async () => {
+    await userEvent.type(await edit(), "500");
+    expect(screen.getByText("Use 33 to 100")).toBeTruthy();
+    await userEvent.click(screen.getByRole("button", { name: "Save 1 change" }));
+    expect(calls("plan_settings")).toHaveLength(0);
+  });
+  it("does not save while the build is running", async () => {
+    await userEvent.type(await edit(), "80");
+    act(() => set({ live: running("sample-a") }));
+    await userEvent.click(screen.getByRole("button", { name: "Save 1 change" }));
+    expect(calls("plan_settings")).toHaveLength(0);
+  });
+});
+
+describe("shaders", () => {
+  it("asks before clearing and says a backup is kept", async () => {
+    await open("shaders");
+    await userEvent.click(await screen.findByRole("checkbox", { name: "Compiled pipelines" }));
+    await userEvent.click(screen.getByRole("button", { name: "Clear" }));
+    const dialog = await screen.findByRole("dialog");
+    expect(within(dialog).getByText(/moved into a backup, not deleted/)).toBeTruthy();
+    expect(calls("cache_clear")).toHaveLength(0);
+    await userEvent.click(within(dialog).getByRole("button", { name: "Clear" }));
+    expect(calls("cache_clear")).toEqual([{ buildId: "sample-a", parts: ["pipelines"] }]);
+  });
+  it("leaves the cache alone while the build runs", async () => {
+    await open("shaders");
+    await userEvent.click(await screen.findByRole("checkbox", { name: "Compiled pipelines" }));
+    act(() => set({ live: running("sample-a") }));
+    await userEvent.click(screen.getByRole("button", { name: "Clear" }));
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+  it("says so when there is no cache yet", async () => {
+    reply("cache_info", () => { throw "No shader cache was found for this build. Start it once first."; });
+    await open("shaders");
+    expect(await screen.findByText(/No shader cache was found/)).toBeTruthy();
+  });
+});
+
+describe("recordings", () => {
+  async function compare(index: number) {
+    await open("performance");
+    await userEvent.click(await screen.findByRole("radio", { name: "Compare two" }));
+    await userEvent.click(within(screen.getByRole("list", { name: "Recordings" })).getAllByRole("button")[index]);
+  }
+  it("gives no verdict when the conditions differ", async () => {
+    await compare(2);
+    expect(await screen.findByText(/One thing was different/)).toBeTruthy();
+    expect(screen.queryByText(/^ ?(better|worse)$/)).toBeNull();
+  });
+  it("judges runs made with the same setup", async () => {
+    await compare(1);
+    expect(await screen.findByText(/Recorded with the same setup/)).toBeTruthy();
+    expect((await screen.findAllByText(/better/)).length).toBeGreaterThan(0);
+  });
+  it("asks before fetching PresentMon, and does not when told no", async () => {
+    reply("record_start", () => ({ needs: "presentmon" }));
+    set({ live: running("sample-a") });
+    await open("performance");
+    await userEvent.click(await screen.findByRole("button", { name: "Record" }));
+    await userEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Cancel" }));
+    expect(calls("install_presentmon")).toHaveLength(0);
+  });
+});
+
+describe("looks", () => {
+  it("steps back and forward through changes", async () => {
+    await open("picture");
+    const exposure = () => get().config.looks["sample-a"]?.exposure ?? 0;
+    const field = screen.getByRole("textbox", { name: "Exposure" });
+    await userEvent.click(field);
+    await userEvent.clear(field);
+    await userEvent.type(field, "0.5{Enter}");
+    await waitFor(() => expect(exposure()).toBe(0.5));
+    fireEvent.keyDown(document.body, { key: "z", ctrlKey: true });
+    await waitFor(() => expect(exposure()).toBe(0));
+    fireEvent.keyDown(document.body, { key: "y", ctrlKey: true });
+    await waitFor(() => expect(exposure()).toBe(0.5));
+  });
+  it("keeps a typed value inside its limits", async () => {
+    await open("picture");
+    const field = screen.getByRole("textbox", { name: "Contrast" });
+    await userEvent.clear(field);
+    await userEvent.type(field, "99{Enter}");
+    await waitFor(() => expect(get().config.looks["sample-a"].contrast).toBe(1.5));
+  });
+  it("says when a build cannot use them", async () => {
+    set({ config: { ...get().config, active_build_id: "sample-b" } });
+    await open("picture");
+    expect(await screen.findByText("This build cannot use these")).toBeTruthy();
+  });
+});
+
+describe("community", () => {
+  it("shows a missing score as missing, never as zero", async () => {
+    await open("community");
+    const row = (await screen.findAllByText("Sample without a score"))[0].closest("tr") as HTMLElement;
+    expect(row.textContent).toContain("–");
+    expect(row.textContent).not.toMatch(/\b0(\.0)?\b/);
+  });
+});
