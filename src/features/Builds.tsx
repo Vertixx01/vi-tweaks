@@ -8,6 +8,7 @@ import { attempt, editConfig, go, launchFor, review, runningFor, scan, set, toas
 import type { Build, BuildDetail, Crash, LogReport, Option, Plan, Report, Start } from "@/lib/types";
 import { Button, Empty, Head, IconButton, Loading, Menu, Note, RightClick, SearchBox, Segments, Select, Setting, Switch, Tag } from "@/ui";
 import { OutputLog } from "@/ui/log";
+import { Controls } from "./Controls";
 import { keyOf, OptionRow, SaveEdits, useEdits } from "./options";
 
 const sureness: Record<Build["confidence"], { tone: "good" | "warn" | "info"; text: string; tip: string }> = {
@@ -222,7 +223,7 @@ function Output({ build }: { build: Build }) {
   );
 }
 
-type Tab = "options" | "starting" | "identity" | "output";
+type Tab = "options" | "controls" | "starting" | "identity" | "output";
 
 export function Builds() {
   const report = useApp((s) => s.report);
@@ -278,7 +279,7 @@ export function Builds() {
                 <div className="row"><h2 className="plain" style={{ fontSize: 15 }}>{build.name}</h2><Tag tone={sureness[build.confidence].tone} tip={sureness[build.confidence].tip}>{sureness[build.confidence].text}</Tag></div>
                 <p className="dim small clip">{build.family_name}{build.version && ` ${build.version}`}{build.note && `. ${build.note}`}</p>
               </div>
-              <Segments label="Section" value={tab} change={setTab} choices={[{ value: "options", label: "Options" }, { value: "starting", label: "Starting" }, { value: "identity", label: "Identity" }, { value: "output", label: "Output" }]} />
+              <Segments label="Section" value={tab} change={setTab} choices={[{ value: "options", label: "Options" }, { value: "controls", label: "Controls" }, { value: "starting", label: "Starting" }, { value: "identity", label: "Identity" }, { value: "output", label: "Output" }]} />
               <Menu items={[
                 { label: "Show in Explorer", icon: FolderOpen, run: () => void attempt("Explorer could not open it", () => reveal("build", build.id)) },
                 { label: "Copy path", icon: Copy, run: () => void copy(build.exe_path) },
@@ -287,7 +288,7 @@ export function Builds() {
             </div>
             {startBlocked(build) && !running.length && <div style={{ padding: "12px 24px 0" }}><Note tone="warn">{startBlocked(build)}.</Note></div>}
             {error ? <Empty title="This build's options could not be read" actions={<Button onClick={load}>Try again</Button>}>{error}</Empty> : !detail ? <Loading>Reading the build</Loading> :
-              tab === "options" ? <Options key={build.id} build={build} detail={detail} reload={load} /> : tab === "starting" ? <Starting build={build} detail={detail} /> :
+              tab === "options" ? <Options key={build.id} build={build} detail={detail} reload={load} /> : tab === "controls" ? <Controls key={build.id} build={build} /> : tab === "starting" ? <Starting build={build} detail={detail} /> :
               tab === "identity" ? <Identity build={build} /> : <Output build={build} />}
           </div>
         ) : <Empty title="Choose a build">Pick one on the left to see its options.</Empty>}

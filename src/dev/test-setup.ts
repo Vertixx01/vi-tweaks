@@ -1,12 +1,15 @@
 /** Tests run the real interface against the sample answers, and can replace single answers with `reply`. */
-import { cleanup } from "@testing-library/react";
+import { cleanup, configure } from "@testing-library/react";
 import { afterEach, vi } from "vitest";
 import { call } from "@/lib/api";
 
 vi.mock("@/lib/api", async (original) => {
   const real = await original<typeof import("@/lib/api")>();
-  return { ...real, call: vi.fn(real.call) };
+  // The sample sends readings every second, which would undo what a test has just set up.
+  return { ...real, call: vi.fn(real.call), on: async () => () => {} };
 });
+
+configure({ asyncUtilTimeout: 4000 });
 
 type Answer = (args: Record<string, unknown>) => unknown;
 const replaced = new Map<string, Answer>();

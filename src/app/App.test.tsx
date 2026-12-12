@@ -89,6 +89,44 @@ describe("build output", () => {
   });
 });
 
+describe("controls", () => {
+  const row = (label: string) => screen.getByText(label, { selector: "h3" }).closest(".setting") as HTMLElement;
+  const press = async (label: string, how: () => void) => {
+    await userEvent.click(within(row(label)).getByRole("button", { name: `Set a key for ${label}` }));
+    how();
+    await act(() => new Promise((r) => setTimeout(r, 300)));
+  };
+  beforeEach(async () => {
+    vi.mocked(call).mockClear();
+    await open("builds");
+    await userEvent.click(await screen.findByRole("radio", { name: "Controls" }));
+    await screen.findByText("Sample forward", { selector: "h3" });
+  });
+  it("binds the key, mouse button or wheel turn that is pressed", async () => {
+    await press("Sample forward", () => fireEvent.keyDown(document.body, { keyCode: 27 }));
+    await press("Sample forward", () => fireEvent.mouseDown(document.body, { button: 3 }));
+    await press("Sample forward", () => fireEvent.wheel(document.body, { deltaY: -100 }));
+    await press("Sample dive", () => fireEvent.keyDown(document.body, { keyCode: 69 }));
+    await userEvent.click(screen.getByRole("button", { name: "Save 2 changes" }));
+    expect(calls("plan_controls")).toEqual([{ buildId: "sample-a", changes: [{ id: "MoveUp", value: "W, Esc, Mouse4, WheelUp" }, { id: "Dive", value: "E" }] }]);
+  });
+  it("refuses keys the build does not know, and says which actions share one", async () => {
+    await press("Sample forward", () => fireEvent.keyDown(document.body, { keyCode: 90 }));
+    expect(screen.getByText("This build cannot use that key")).toBeTruthy();
+    await press("Sample dive", () => fireEvent.keyDown(document.body, { keyCode: 87 }));
+    expect(within(row("Sample dive")).getByText(/Shares a key with Sample forward/)).toBeTruthy();
+    await userEvent.click(screen.getByRole("button", { name: "Remove W from Sample forward" }));
+    expect(within(row("Sample forward")).getByText("No key")).toBeTruthy();
+  });
+  it("does not save a speed outside the range", async () => {
+    const box = screen.getByRole("textbox", { name: "Sample speed" });
+    await userEvent.clear(box);
+    await userEvent.type(box, "9");
+    await userEvent.click(screen.getByRole("button", { name: "Save 1 change" }));
+    expect(calls("plan_controls")).toHaveLength(0);
+  });
+});
+
 describe("starting up", () => {
   it("says why when the app cannot load", async () => {
     reply("start", () => { throw "The settings file is locked."; });

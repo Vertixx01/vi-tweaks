@@ -192,6 +192,14 @@ const answers: Record<string, (a: any) => unknown> = {
   plan_settings: (a) => plan(a.label), plan_cleanup: () => null, apply_plan: () => ({}), undo_change: () => ({}), correct_build: () => report,
   crashes: (a) => (a.buildId === "sample-a" ? [{ unix: Date.now() / 1000 - 9000, title: "Sample crash", advice: "Sample advice about driver shader memory.", line: "sample: what the build wrote", said: ["sample words"], count: 1 }, { unix: null, title: "Older sample crash", advice: "Sample advice.", line: "sample: older", said: [], count: 2 }] : []),
   shader_heap: () => ({ sizes: [1024, 2048], now: [{ program: "sample.exe", profile: "sample", mb: 1024 }] }), raise_shader_heap: () => null,
+  controls: (a) => (a.buildId !== "sample-a" ? null : {
+    file: "C:\\Sample\\bindings.ini", exists: true, has_sets: false, blocked: null, accepted: ["W", "Q", "E", "Esc", "Mouse1", "Mouse4", "WheelUp", "0xBA"],
+    actions: [
+      { id: "MoveUp", label: "Sample forward", group: "Sample group", about: "Sample text.", default: "W", single: false, keys: ["W"] },
+      { id: "Dive", label: "Sample dive", group: "Sample group", about: "", default: "Q", single: true, keys: ["Q"] },
+    ],
+    options: [{ id: "Sensitivity", label: "Sample speed", about: "", values: [], range: [0.005, 5], default: "0.1", value: "0.1" }, { id: "InvertY", label: "Sample invert", about: "", values: [["1", "On"], ["0", "Off"]], range: null, default: "0", value: "0" }],
+  }), plan_controls: () => plan("Sample keys"),
   saves: () => saves, plan_saves: () => ({ plan: plan("Use sample saves"), warnings: ["Sample warning."] }), pick_saves: () => null, export_saves: () => true, back_up_saves: () => null, delete_save_backup: () => null,
   launch: (a) => { running = { pid: 4242, since: Date.now(), id: a.buildId }; return { pid: 4242, notes: [] }; }, stop: () => { running = null; recording = null; },
   build_output: () => sampleOutput, log_report: () => ({ file: "sample.log", replaced: 0, refused: [], problems: [{ title: "Sample problem", advice: "Sample advice.", line: "sample log line", count: 3 }], partial: false }),

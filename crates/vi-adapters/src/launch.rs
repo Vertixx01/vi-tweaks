@@ -110,6 +110,9 @@ pub fn build_launch_plan(build: &DetectedBuild, game_exe: &Path, options: &Launc
         set("LARP_XESS_PATH", folder("xess").or_else(|| folder("xess-fg")));
         set("LARP_STREAMLINE_DIR", folder("streamline"));
         set("LARP_MFG_UNLOCKER", mfg_unlocker(build));
+        if let Some(keys) = crate::controls::launch_file(build) {
+            env.insert("LARP_MNK_BINDINGS".into(), text(&keys));
+        }
     }
     if let Some(link) = &inputs.link {
         env.insert("VITWEAKS_LINK".into(), link.clone());

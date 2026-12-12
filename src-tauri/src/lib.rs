@@ -50,7 +50,7 @@ pub fn run() {
             app::open_url, app::reveal, app::apply_plan, app::drop_plan, app::history, app::undo_change, app::diagnostics,
             builds::scan, builds::add_build, builds::correct_build, builds::build_detail, builds::plan_settings, builds::recommendations,
             builds::launch, builds::stop, builds::toggle_borderless, builds::build_output, builds::log_report, builds::preload,
-            builds::cancel_job, builds::shader_heap, builds::raise_shader_heap, builds::crashes, builds::plan_cleanup, builds::compile_shaders, builds::plan_shaders,
+            builds::cancel_job, builds::shader_heap, builds::raise_shader_heap, builds::crashes, builds::controls, builds::plan_controls, builds::plan_cleanup, builds::compile_shaders, builds::plan_shaders,
             cache::cache_info, cache::cache_clear, cache::cache_restore, cache::cache_delete_backup, cache::cache_export,
             cache::cache_import_pick, cache::cache_import, cache::driver_caches,
             community::community, community::latest,

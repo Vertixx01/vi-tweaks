@@ -59,6 +59,8 @@ pub struct BuildPaths {
     pub settings: Option<PathBuf>,
     pub options: Option<PathBuf>,
     pub shader_replace: Option<PathBuf>,
+    /// The key file the build's own launcher names. It may not exist yet.
+    pub bindings: Option<PathBuf>,
     /// How the data folder was found.
     pub found_by: String,
 }
@@ -305,6 +307,7 @@ fn find_paths(family: &Family, exe: &Path, root: &Path, bin: &Path) -> BuildPath
         if same {
             out.data = get("dataDir").and_then(existing);
             out.cache = get("cacheDir").and_then(existing);
+            out.bindings = get("bindings").or_else(|| get("gameDir").map(|g| g.join("bindings.ini")));
             out.logs = cfg.parent().and_then(|p| existing(p.join("logs")));
             out.found_by = "the build's launcher".into();
         }

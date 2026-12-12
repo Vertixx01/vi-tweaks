@@ -297,6 +297,26 @@ pub async fn log_report(app: AppHandle, build_id: String) -> Result<Option<vi_sh
     .await
 }
 
+/// The build's keys and mouse settings. None when VI Tweaks does not know how it stores them.
+#[tauri::command]
+pub async fn controls(app: AppHandle, build_id: String) -> Result<Option<vi_adapters::Controls>, String> {
+    blocking(&app, move |s| vi_adapters::read_controls(&s.build(&build_id)?)).await
+}
+
+#[tauri::command]
+pub async fn plan_controls(app: AppHandle, build_id: String, changes: Vec<vi_adapters::ControlChange>) -> Result<PlanView, String> {
+    blocking(&app, move |s| {
+        let b = s.build(&build_id)?;
+        ensure_idle(&b.exe_path)?;
+        let change = vi_adapters::change_controls(&b, &changes)?;
+        // This one file only: a launcher may keep it outside the build's own folders.
+        let allowed = vec![change.path.clone()];
+        let label = if changes.len() == 1 { "Change a key or mouse setting".into() } else { format!("Change {} keys and mouse settings", changes.len()) };
+        s.propose(crate::state::Plan { scope: b.id.clone(), label, allowed, changes: vec![change], idle: vec![b.exe_path.clone()], saves: None })
+    })
+    .await
+}
+
 /// The build's own crash reports, newest first.
 #[tauri::command]
 pub async fn crashes(app: AppHandle, build_id: String) -> Result<Vec<vi_shaders::Crash>, String> {

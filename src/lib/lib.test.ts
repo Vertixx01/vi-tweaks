@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import hlsl from "../../shaders/grade.hlsli?raw";
 import { steadyTop, thin, niceTicks, valueAt } from "@/ui/charts";
 import { ago, bytes, duration, fixed, known, percent } from "./format";
+import { keyName, keyText } from "./keys";
 import { exitText, fold, parse } from "./log";
 import { nitsToPq, pqToNits, tone, translate } from "./grade";
 
@@ -95,5 +96,16 @@ describe("the picture shader", () => {
         before = out;
       }
     }
+  });
+});
+
+describe("key names", () => {
+  it("uses the spelling the build accepts, and refuses the rest", () => {
+    expect(keyName(27, ["ESC"])).toBe("ESC");
+    expect(keyName(107, ["NUMADD"])).toBe("NUMADD");
+    expect(keyName(107, ["0x6B"])).toBe("0x6B");
+    expect(keyName(186, ["0xBA"])).toBe("0xBA");
+    expect(keyName(91, ["A"])).toBeNull();
+    expect([keyText("MOUSE2"), keyText("0xBA"), keyText("Num4"), keyText("G")]).toEqual(["Right mouse", ";", "Numpad 4", "G"]);
   });
 });

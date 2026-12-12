@@ -1,0 +1,955 @@
+{
+ "bindings": {
+  "file": "bindings.ini",
+  "actions": [
+   {
+    "id": "MoveUp",
+    "label": "Move forward",
+    "group": "On foot and driving",
+    "about": "Walk forward, or speed up in a vehicle.",
+    "default": "W"
+   },
+   {
+    "id": "MoveDown",
+    "label": "Move back",
+    "group": "On foot and driving",
+    "about": "Walk back, or brake and reverse.",
+    "default": "S"
+   },
+   {
+    "id": "MoveLeft",
+    "label": "Move left",
+    "group": "On foot and driving",
+    "about": "Step or steer left.",
+    "default": "A"
+   },
+   {
+    "id": "MoveRight",
+    "label": "Move right",
+    "group": "On foot and driving",
+    "about": "Step or steer right.",
+    "default": "D"
+   },
+   {
+    "id": "RT",
+    "label": "Shoot",
+    "group": "On foot and driving",
+    "about": "Right trigger. Also speeds up with keyboard driving off.",
+    "default": "Mouse1"
+   },
+   {
+    "id": "LT",
+    "label": "Aim",
+    "group": "On foot and driving",
+    "about": "Left trigger. Also brakes with keyboard driving off.",
+    "default": "Mouse2"
+   },
+   {
+    "id": "A",
+    "label": "Run, confirm",
+    "group": "On foot and driving",
+    "about": "A button. Hold to run; confirms in menus.",
+    "default": "Shift, Enter"
+   },
+   {
+    "id": "B",
+    "label": "Reload, go back",
+    "group": "On foot and driving",
+    "about": "B button. Reloads or hits; goes back in menus.",
+    "default": "R, Backspace"
+   },
+   {
+    "id": "X",
+    "label": "Jump, climb",
+    "group": "On foot and driving",
+    "about": "X button.",
+    "default": "Space, X"
+   },
+   {
+    "id": "Y",
+    "label": "Enter or leave a vehicle",
+    "group": "On foot and driving",
+    "about": "Y button.",
+    "default": "F"
+   },
+   {
+    "id": "LB",
+    "label": "Weapon wheel",
+    "group": "On foot and driving",
+    "about": "Left shoulder button. Hold it, then pick with the mouse.",
+    "default": "Tab"
+   },
+   {
+    "id": "RB",
+    "label": "Take cover",
+    "group": "On foot and driving",
+    "about": "Right shoulder button. Shoots from vehicles.",
+    "default": "Q, Mouse5"
+   },
+   {
+    "id": "LS",
+    "label": "Crouch",
+    "group": "On foot and driving",
+    "about": "Left stick press. Horn in cars, landing gear in aircraft.",
+    "default": "Ctrl"
+   },
+   {
+    "id": "RS",
+    "label": "Look behind",
+    "group": "On foot and driving",
+    "about": "Right stick press.",
+    "default": "C, Mouse3"
+   },
+   {
+    "id": "Sprint",
+    "label": "Keep running",
+    "group": "On foot and driving",
+    "about": "An extra key that does the running for you. The build has none by default.",
+    "default": "none"
+   },
+   {
+    "id": "Focus",
+    "label": "Focus",
+    "group": "On foot and driving",
+    "about": "Presses both sticks at once for the special ability.",
+    "default": "CapsLock, Mouse4"
+   },
+   {
+    "id": "Menu",
+    "label": "Pause menu",
+    "group": "Menus and phone",
+    "about": "Menu button.",
+    "default": "Esc"
+   },
+   {
+    "id": "View",
+    "label": "Change camera",
+    "group": "Menus and phone",
+    "about": "View button.",
+    "default": "V"
+   },
+   {
+    "id": "DpadUp",
+    "label": "Phone",
+    "group": "Menus and phone",
+    "about": "D-pad up.",
+    "default": "Up"
+   },
+   {
+    "id": "DpadDown",
+    "label": "D-pad down",
+    "group": "Menus and phone",
+    "about": "Character wheel and map zoom.",
+    "default": "Down"
+   },
+   {
+    "id": "DpadLeft",
+    "label": "D-pad left",
+    "group": "Menus and phone",
+    "about": "Radio and actions nearby.",
+    "default": "Left"
+   },
+   {
+    "id": "DpadRight",
+    "label": "Interact",
+    "group": "Menus and phone",
+    "about": "D-pad right.",
+    "default": "E, Right"
+   },
+   {
+    "id": "Headlights",
+    "label": "Headlights",
+    "group": "PC extras",
+    "about": "Without ducking.",
+    "default": "H",
+    "single": true
+   },
+   {
+    "id": "QuickThrow",
+    "label": "Quick throw",
+    "group": "PC extras",
+    "about": "Throws while aiming, and sets off explosives.",
+    "default": "G",
+    "single": true
+   },
+   {
+    "id": "SwitchShoulder",
+    "label": "Swap shoulder",
+    "group": "PC extras",
+    "about": "While aiming.",
+    "default": "X",
+    "single": true
+   },
+   {
+    "id": "Dive",
+    "label": "Dive",
+    "group": "PC extras",
+    "about": "While swimming.",
+    "default": "Ctrl",
+    "single": true
+   },
+   {
+    "id": "VehicleAim",
+    "label": "Aim from a vehicle",
+    "group": "PC extras",
+    "about": "Without braking.",
+    "default": "Mouse2",
+    "single": true
+   },
+   {
+    "id": "Handbrake",
+    "label": "Handbrake",
+    "group": "Vehicles and aircraft",
+    "about": "While driving a car.",
+    "default": "Space",
+    "single": true
+   },
+   {
+    "id": "AircraftYawLeft",
+    "label": "Turn aircraft left",
+    "group": "Vehicles and aircraft",
+    "about": "Rudder.",
+    "default": "Q",
+    "single": true
+   },
+   {
+    "id": "AircraftYawRight",
+    "label": "Turn aircraft right",
+    "group": "Vehicles and aircraft",
+    "about": "Rudder.",
+    "default": "E",
+    "single": true
+   },
+   {
+    "id": "RightStickMouse",
+    "label": "Mouse as right stick",
+    "group": "Minigames",
+    "about": "Hold it and move the mouse, for lockpicking and similar.",
+    "default": "Alt",
+    "single": true
+   },
+   {
+    "id": "LookUp",
+    "label": "Right stick up",
+    "group": "Minigames",
+    "about": "",
+    "default": "I"
+   },
+   {
+    "id": "LookDown",
+    "label": "Right stick down",
+    "group": "Minigames",
+    "about": "",
+    "default": "K"
+   },
+   {
+    "id": "LookLeft",
+    "label": "Right stick left",
+    "group": "Minigames",
+    "about": "",
+    "default": "J"
+   },
+   {
+    "id": "LookRight",
+    "label": "Right stick right",
+    "group": "Minigames",
+    "about": "",
+    "default": "L"
+   }
+  ],
+  "options": [
+   {
+    "id": "Sensitivity",
+    "label": "Camera speed",
+    "about": "How far the camera turns for a mouse movement.",
+    "range": [
+     0.005,
+     5
+    ],
+    "default": "0.135"
+   },
+   {
+    "id": "AimSensitivity",
+    "label": "Aiming speed",
+    "about": "Used while aiming. The [ and ] keys change it while you play.",
+    "range": [
+     5e-05,
+     0.05
+    ],
+    "default": "0.0015"
+   },
+   {
+    "id": "InvertY",
+    "label": "Invert up and down",
+    "about": "",
+    "values": [
+     [
+      "1",
+      "On"
+     ],
+     [
+      "0",
+      "Off"
+     ]
+    ],
+    "default": "0"
+   },
+   {
+    "id": "KeyboardDriving",
+    "label": "Keyboard driving",
+    "about": "The move keys speed up and brake in vehicles.",
+    "values": [
+     [
+      "1",
+      "On"
+     ],
+     [
+      "0",
+      "Off"
+     ]
+    ],
+    "default": "1"
+   },
+   {
+    "id": "WheelWeaponSwitch",
+    "label": "Scroll to change weapon",
+    "about": "",
+    "values": [
+     [
+      "1",
+      "On"
+     ],
+     [
+      "0",
+      "Off"
+     ]
+    ],
+    "default": "1"
+   },
+   {
+    "id": "VehicleAutoCenter",
+    "label": "Centre the camera while driving",
+    "about": "After a short wait, never, or the way the game does it.",
+    "values": [
+     [
+      "auto",
+      "After a moment"
+     ],
+     [
+      "off",
+      "Never"
+     ],
+     [
+      "on",
+      "As the game does"
+     ]
+    ],
+    "default": "auto"
+   },
+   {
+    "id": "SprintMode",
+    "label": "How Keep running works",
+    "about": "Only matters when that key is set.",
+    "values": [
+     [
+      "tap",
+      "Tap A"
+     ],
+     [
+      "holda",
+      "Hold A"
+     ],
+     [
+      "click",
+      "Press the stick"
+     ],
+     [
+      "hold",
+      "Hold the stick"
+     ]
+    ],
+    "default": "tap"
+   },
+   {
+    "id": "Prompts",
+    "label": "Button pictures",
+    "about": "What the game shows on screen.",
+    "values": [
+     [
+      "auto",
+      "Follow what you use"
+     ],
+     [
+      "keys",
+      "Keys"
+     ],
+     [
+      "xbox",
+      "Xbox"
+     ],
+     [
+      "playstation",
+      "PlayStation"
+     ]
+    ],
+    "default": "auto"
+   }
+  ],
+  "keys": [
+   "A",
+   "B",
+   "C",
+   "D",
+   "E",
+   "F",
+   "G",
+   "H",
+   "I",
+   "J",
+   "K",
+   "L",
+   "M",
+   "N",
+   "O",
+   "P",
+   "Q",
+   "R",
+   "S",
+   "T",
+   "U",
+   "V",
+   "W",
+   "X",
+   "Y",
+   "Z",
+   "0",
+   "1",
+   "2",
+   "3",
+   "4",
+   "5",
+   "6",
+   "7",
+   "8",
+   "9",
+   "Space",
+   "Enter",
+   "Tab",
+   "Esc",
+   "Backspace",
+   "CapsLock",
+   "Shift",
+   "Ctrl",
+   "Alt",
+   "Up",
+   "Down",
+   "Left",
+   "Right",
+   "Mouse1",
+   "Mouse2",
+   "Mouse3",
+   "Mouse4",
+   "Mouse5",
+   "Num0",
+   "Num1",
+   "Num2",
+   "Num3",
+   "Num4",
+   "Num5",
+   "Num6",
+   "Num7",
+   "Num8",
+   "Num9",
+   "LShift",
+   "RShift",
+   "LCtrl",
+   "RCtrl",
+   "LAlt",
+   "RAlt",
+   "PageUp",
+   "PageDown",
+   "End",
+   "Home",
+   "Insert",
+   "Delete",
+   "WheelUp",
+   "WheelDown",
+   "F1",
+   "F2",
+   "F3",
+   "F4",
+   "F5",
+   "F6",
+   "F7",
+   "F8",
+   "F9",
+   "F10",
+   "F11",
+   "F12",
+   "0x6A",
+   "0x6B",
+   "0x6D",
+   "0x6E",
+   "0x6F",
+   "0xBA",
+   "0xBB",
+   "0xBC",
+   "0xBD",
+   "0xBE",
+   "0xBF",
+   "0xC0",
+   "0xDB",
+   "0xDC",
+   "0xDD",
+   "0xDE"
+  ]
+ },
+ "controls": {
+  "file": "controls.ini",
+  "actions": [
+   {
+    "id": "move_up",
+    "label": "Move forward",
+    "group": "On foot and driving",
+    "about": "Walk forward, or speed up with keyboard driving on."
+   },
+   {
+    "id": "move_down",
+    "label": "Move back",
+    "group": "On foot and driving",
+    "about": "Walk back, or brake with keyboard driving on."
+   },
+   {
+    "id": "move_left",
+    "label": "Move left",
+    "group": "On foot and driving",
+    "about": "Step or steer left."
+   },
+   {
+    "id": "move_right",
+    "label": "Move right",
+    "group": "On foot and driving",
+    "about": "Step or steer right."
+   },
+   {
+    "id": "shoot_key",
+    "label": "Shoot",
+    "group": "On foot and driving",
+    "about": "Right trigger. The left mouse button does this too, unless you bind it elsewhere.",
+    "single": true
+   },
+   {
+    "id": "aim_key",
+    "label": "Aim",
+    "group": "On foot and driving",
+    "about": "Left trigger. The right mouse button does this too.",
+    "single": true
+   },
+   {
+    "id": "sprint",
+    "label": "A button",
+    "group": "On foot and driving",
+    "about": "Runs or jumps, depending on the controls chosen in the game. Also confirms."
+   },
+   {
+    "id": "jump",
+    "label": "X button",
+    "group": "On foot and driving",
+    "about": "Jumps or hits, depending on the controls chosen in the game."
+   },
+   {
+    "id": "reload",
+    "label": "B button",
+    "group": "On foot and driving",
+    "about": "Reloads or crouches, depending on the controls chosen in the game."
+   },
+   {
+    "id": "crouch",
+    "label": "Left stick press",
+    "group": "On foot and driving",
+    "about": "Crouches or runs, depending on the controls chosen in the game."
+   },
+   {
+    "id": "enter_vehicle",
+    "label": "Enter or leave a vehicle",
+    "group": "On foot and driving",
+    "about": "Y button."
+   },
+   {
+    "id": "interact",
+    "label": "Interact",
+    "group": "On foot and driving",
+    "about": "D-pad right."
+   },
+   {
+    "id": "weapon_wheel",
+    "label": "Weapon wheel",
+    "group": "On foot and driving",
+    "about": "Hold it, then pick."
+   },
+   {
+    "id": "cover",
+    "label": "Take cover",
+    "group": "On foot and driving",
+    "about": "Right shoulder button."
+   },
+   {
+    "id": "look_behind",
+    "label": "Look behind",
+    "group": "On foot and driving",
+    "about": "Right stick press."
+   },
+   {
+    "id": "focus",
+    "label": "Focus",
+    "group": "On foot and driving",
+    "about": "Presses both sticks at once for the special ability."
+   },
+   {
+    "id": "walk",
+    "label": "Walk slowly",
+    "group": "On foot and driving",
+    "about": "Hold it."
+   },
+   {
+    "id": "confirm",
+    "label": "Confirm",
+    "group": "Menus and phone",
+    "about": "A button in menus."
+   },
+   {
+    "id": "cancel",
+    "label": "Go back",
+    "group": "Menus and phone",
+    "about": "B button in menus."
+   },
+   {
+    "id": "menu",
+    "label": "Pause menu",
+    "group": "Menus and phone",
+    "about": ""
+   },
+   {
+    "id": "pause",
+    "label": "Pause menu, second key",
+    "group": "Menus and phone",
+    "about": ""
+   },
+   {
+    "id": "view",
+    "label": "Change camera",
+    "group": "Menus and phone",
+    "about": ""
+   },
+   {
+    "id": "map",
+    "label": "Map",
+    "group": "Menus and phone",
+    "about": ""
+   },
+   {
+    "id": "dpad_up",
+    "label": "Phone",
+    "group": "Menus and phone",
+    "about": "D-pad up."
+   },
+   {
+    "id": "dpad_down",
+    "label": "D-pad down",
+    "group": "Menus and phone",
+    "about": ""
+   },
+   {
+    "id": "dpad_left",
+    "label": "D-pad left",
+    "group": "Menus and phone",
+    "about": ""
+   },
+   {
+    "id": "dpad_right",
+    "label": "D-pad right",
+    "group": "Menus and phone",
+    "about": ""
+   },
+   {
+    "id": "handbrake",
+    "label": "Handbrake",
+    "group": "Vehicles and aircraft",
+    "about": "With keyboard driving on.",
+    "single": true
+   },
+   {
+    "id": "horn",
+    "label": "Horn",
+    "group": "Vehicles and aircraft",
+    "about": "With keyboard driving on."
+   },
+   {
+    "id": "radio_wheel",
+    "label": "Radio and vehicle menu",
+    "group": "Vehicles and aircraft",
+    "about": "With keyboard driving on."
+   },
+   {
+    "id": "headlights",
+    "label": "Headlights",
+    "group": "Vehicles and aircraft",
+    "about": "With keyboard driving on."
+   },
+   {
+    "id": "flight_throttle_up",
+    "label": "More power",
+    "group": "Flying",
+    "about": ""
+   },
+   {
+    "id": "flight_throttle_down",
+    "label": "Less power",
+    "group": "Flying",
+    "about": ""
+   },
+   {
+    "id": "flight_yaw_left",
+    "label": "Turn left",
+    "group": "Flying",
+    "about": "Rudder."
+   },
+   {
+    "id": "flight_yaw_right",
+    "label": "Turn right",
+    "group": "Flying",
+    "about": "Rudder."
+   },
+   {
+    "id": "flight_pitch_down",
+    "label": "Nose down",
+    "group": "Flying",
+    "about": ""
+   },
+   {
+    "id": "flight_pitch_up",
+    "label": "Nose up",
+    "group": "Flying",
+    "about": ""
+   },
+   {
+    "id": "flight_roll_left",
+    "label": "Roll left",
+    "group": "Flying",
+    "about": ""
+   },
+   {
+    "id": "flight_roll_right",
+    "label": "Roll right",
+    "group": "Flying",
+    "about": ""
+   },
+   {
+    "id": "flight_fire",
+    "label": "Fire aircraft weapons",
+    "group": "Flying",
+    "about": ""
+   },
+   {
+    "id": "flight_gear",
+    "label": "Landing gear",
+    "group": "Flying",
+    "about": ""
+   },
+   {
+    "id": "right_stick_mouse",
+    "label": "Mouse as right stick",
+    "group": "Minigames",
+    "about": "Hold it and move the mouse, for lockpicking and similar.",
+    "single": true
+   },
+   {
+    "id": "left_stick_drag",
+    "label": "Drag with the left stick",
+    "group": "Minigames",
+    "about": "Hold it and move the mouse, for puzzles."
+   },
+   {
+    "id": "right_stick_drag",
+    "label": "Drag with the right stick",
+    "group": "Minigames",
+    "about": "Hold it and move the mouse, for puzzles."
+   }
+  ],
+  "options": [
+   {
+    "id": "profile",
+    "label": "Key set",
+    "about": "The build's own sets, or your own keys. Changing a key below switches to your own.",
+    "values": [
+     [
+      "classic",
+      "Classic"
+     ],
+     [
+      "modern",
+      "Modern"
+     ],
+     [
+      "custom",
+      "My own"
+     ]
+    ],
+    "default": "classic"
+   },
+   {
+    "id": "enabled",
+    "label": "Mouse and keyboard",
+    "about": "Turn this off to play with a controller only.",
+    "values": [
+     [
+      "1",
+      "On"
+     ],
+     [
+      "0",
+      "Off"
+     ]
+    ],
+    "default": "1"
+   },
+   {
+    "id": "sensitivity",
+    "label": "Mouse speed",
+    "about": "1 is the normal speed.",
+    "range": [
+     0.05,
+     10
+    ]
+   },
+   {
+    "id": "invert_y",
+    "label": "Invert up and down",
+    "about": "",
+    "values": [
+     [
+      "1",
+      "On"
+     ],
+     [
+      "0",
+      "Off"
+     ]
+    ]
+   },
+   {
+    "id": "wheel_invert",
+    "label": "Invert the mouse wheel",
+    "about": "",
+    "values": [
+     [
+      "1",
+      "On"
+     ],
+     [
+      "0",
+      "Off"
+     ]
+    ]
+   },
+   {
+    "id": "keyboard_driving",
+    "label": "Keyboard driving",
+    "about": "The move keys speed up and brake in vehicles.",
+    "values": [
+     [
+      "1",
+      "On"
+     ],
+     [
+      "0",
+      "Off"
+     ]
+    ]
+   },
+   {
+    "id": "vehicle_auto_center",
+    "label": "Centre the camera while driving",
+    "about": "Turns it behind the vehicle after you look around.",
+    "values": [
+     [
+      "1",
+      "On"
+     ],
+     [
+      "0",
+      "Off"
+     ]
+    ]
+   }
+  ],
+  "keys": [
+   "A",
+   "B",
+   "C",
+   "D",
+   "E",
+   "F",
+   "G",
+   "H",
+   "I",
+   "J",
+   "K",
+   "L",
+   "M",
+   "N",
+   "O",
+   "P",
+   "Q",
+   "R",
+   "S",
+   "T",
+   "U",
+   "V",
+   "W",
+   "X",
+   "Y",
+   "Z",
+   "0",
+   "1",
+   "2",
+   "3",
+   "4",
+   "5",
+   "6",
+   "7",
+   "8",
+   "9",
+   "SPACE",
+   "ENTER",
+   "TAB",
+   "ESC",
+   "BACKSPACE",
+   "CAPSLOCK",
+   "SHIFT",
+   "CTRL",
+   "ALT",
+   "UP",
+   "DOWN",
+   "LEFT",
+   "RIGHT",
+   "MOUSE1",
+   "MOUSE2",
+   "MOUSE3",
+   "MOUSE4",
+   "MOUSE5",
+   "NUM0",
+   "NUM1",
+   "NUM2",
+   "NUM3",
+   "NUM4",
+   "NUM5",
+   "NUM6",
+   "NUM7",
+   "NUM8",
+   "NUM9",
+   "NUMADD",
+   "NUMSUBTRACT"
+  ]
+ }
+}
