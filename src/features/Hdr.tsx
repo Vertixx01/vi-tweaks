@@ -43,7 +43,7 @@ function Curve({ look, limit }: { look: Look; limit: number }) {
           {limit > 0 && limit < 4000 && <><line x1={pad.l} x2={pad.l + w} y1={y(limit)} y2={y(limit)} stroke="var(--warn)" strokeDasharray="4 4" /><text x={pad.l + 6} y={y(limit) - 6}>Your display's limit, {Math.round(limit)}</text></>}
           <line x1={pad.l} y1={pad.t + h} x2={pad.l + w} y2={pad.t} stroke="var(--line-strong)" />
           <path d={line} fill="none" stroke="var(--series-1)" strokeWidth={2} />
-          {n !== null && <><line className="cross" x1={x(n)} x2={x(n)} y1={pad.t} y2={pad.t + h} /><circle cx={x(n)} cy={y(out(n))} r={4} fill="var(--series-1)" stroke="var(--bg)" strokeWidth={2} /></>}
+          {n !== null && <><line className="cross" x1={x(n)} x2={x(n)} y1={pad.t} y2={pad.t + h} /><circle cx={x(n)} cy={y(out(n))} r={4} fill="var(--series-1)" stroke="var(--bg-solid)" strokeWidth={2} /></>}
         </svg>
       )}
       {n !== null && <div className="chart-tip num" style={{ top: pad.t + h - 44, right: pad.r + 12 }}>{show(n)} nits in, <b>{show(out(n))}</b> out</div>}

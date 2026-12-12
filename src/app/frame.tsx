@@ -1,6 +1,6 @@
 /** The window around every page: title bar, navigation and the strip with live readings. */
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import { Bell, Check, ChevronDown, Circle, Copy, Minus, PanelLeft, Play, Search, Square, X } from "lucide-react";
+import { Bell, Check, ChevronDown, Circle, Copy, Menu, Minus, Play, Search, Square, X } from "lucide-react";
 import { DropdownMenu as DM, Popover } from "radix-ui";
 import { useEffect, useState } from "react";
 import { consoleName, consoles, startBlocked, startBuild, stopBuild, stopRecording } from "@/lib/actions";
@@ -10,6 +10,7 @@ import { editConfig, go, launchFor, runningFor, set, useApp, useBuild } from "@/
 import type { LaunchOptions, Sourced } from "@/lib/types";
 import { Button, IconButton, Tip } from "@/ui";
 import { Trace } from "@/ui/charts";
+import { version } from "../../package.json";
 import { PAGES } from "./pages";
 
 const Mark = () => (
@@ -98,12 +99,14 @@ function WindowButtons() {
 }
 
 export function TitleBar({ search }: { search: () => void }) {
+  const page = useApp((s) => s.page);
+  const name = PAGES.flat().find((p) => p.id === page)?.name;
   return (
     <header className="titlebar" data-tauri-drag-region>
-      <div className="brand"><Mark /><span>VI Tweaks</span></div>
       <BuildSwitch />
       {!inApp && <span className="tag accent">Sample data, not a real PC</span>}
       <div className="grow" data-tauri-drag-region />
+      <div className="title" aria-hidden><Mark /><b>VI Tweaks</b>{name && <span>- {name}</span>}</div>
       <IconButton label="Search (Ctrl K)" icon={Search} onClick={search} />
       <Notifications />
       <WindowButtons />
@@ -111,24 +114,29 @@ export function TitleBar({ search }: { search: () => void }) {
   );
 }
 
+/** Names for the groups in PAGES, in the same order. */
+const GROUPS = ["General", "Look", "Tune", "Library", "More"];
+
 export function Sidebar() {
   const page = useApp((s) => s.page);
   const compact = useApp((s) => s.config.appearance.compact_sidebar);
   return (
     <nav className="sidebar" aria-label="Sections">
+      <div className="side-head">
+        <div className="brand"><span className="logo"><Mark /></span><span><b>VI Tweaks</b><small>v{version}</small></span></div>
+        <IconButton label={compact ? "Widen the sidebar" : "Narrow the sidebar"} icon={Menu}
+          onClick={() => void editConfig((c) => ({ ...c, appearance: { ...c.appearance, compact_sidebar: !compact } }))} />
+      </div>
       {PAGES.map((group, i) => (
         <div key={i} style={{ display: "contents" }}>
-          {i === PAGES.length - 1 ? <div className="grow" /> : i > 0 && <hr />}
+          {i === PAGES.length - 1 && <div className="grow" />}
+          <div className="group-label" aria-hidden><span>{GROUPS[i]}</span></div>
           {group.map(({ id, name, icon: Icon }) => {
             const item = <button className="nav" aria-current={page === id ? "page" : undefined} aria-label={name} onClick={() => go(id)}><Icon aria-hidden /><span>{name}</span></button>;
             return compact ? <Tip key={id} text={name}>{item}</Tip> : <div key={id}>{item}</div>;
           })}
         </div>
       ))}
-      <button className="nav" aria-label={compact ? "Widen the sidebar" : "Narrow the sidebar"}
-        onClick={() => void editConfig((c) => ({ ...c, appearance: { ...c.appearance, compact_sidebar: !compact } }))}>
-        <PanelLeft aria-hidden /><span>Narrow</span>
-      </button>
     </nav>
   );
 }

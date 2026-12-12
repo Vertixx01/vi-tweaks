@@ -57,8 +57,8 @@ export function Settings() {
           <Setting title="Accent colour" about="Used for what is selected and for the main button.">
             <div className="row">
               {accents.map(([name, value]) => <button key={name} aria-label={name} title={name} aria-pressed={look.accent === value} onClick={() => style({ accent: value })}
-                style={{ width: 22, height: 22, borderRadius: "50%", background: value ?? "linear-gradient(135deg, #82c4ba 50%, #8fb8dc 50%)", boxShadow: look.accent === value ? "0 0 0 2px var(--bg), 0 0 0 4px var(--text)" : undefined }} />)}
-              <input type="color" aria-label="Any colour" title="Any colour" value={look.accent ?? "#82c4ba"} onChange={(e) => style({ accent: e.target.value })} style={{ width: 30, height: 24, padding: 0, border: 0, background: "none" }} />
+                style={{ width: 22, height: 22, borderRadius: "50%", background: value ?? "linear-gradient(135deg, #26bbff 50%, #8fb8dc 50%)", boxShadow: look.accent === value ? "0 0 0 2px var(--bg-solid), 0 0 0 4px var(--text)" : undefined }} />)}
+              <input type="color" aria-label="Any colour" title="Any colour" value={look.accent ?? "#26bbff"} onChange={(e) => style({ accent: e.target.value })} style={{ width: 30, height: 24, padding: 0, border: 0, background: "none" }} />
             </div>
           </Setting>
           <Setting title="Less movement" about="Turns off animation. Windows' own setting is followed either way."><Switch label="Less movement" on={look.reduce_motion} change={(reduce_motion) => style({ reduce_motion })} /></Setting>
