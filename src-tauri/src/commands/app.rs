@@ -128,6 +128,7 @@ pub async fn reveal(app: AppHandle, place: String, build_id: Option<String>) -> 
             "settings" => of(|b| b.paths.settings.clone()),
             "data" => of(|b| b.paths.data.clone()),
             "saves" => of(|b| super::saves::folder(b).ok().filter(|f| f.is_dir())),
+            "crashes" => of(|b| Some(b.paths.data.as_ref()?.join(vi_core::discovery::TITLE_ID).join("crashes.log")).filter(|f| f.is_file())),
             "cache" => of(|b| b.paths.cache.clone()),
             "logs" => of(|b| b.paths.logs.clone()),
             "shader-replace" => of(|b| b.paths.shader_replace.clone()),

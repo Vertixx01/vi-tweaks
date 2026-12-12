@@ -7,4 +7,4 @@ pub use cache::{
     DriverCache, Provenance,
 };
 pub use custom::{compile_all, custom_dir, find_dxc, plan_deploy, CompileReport, CompiledShader};
-pub use logs::{analyze, parse_preload_line, LogReport, PreloadProgress};
+pub use logs::{analyze, parse_preload_line, read_crashes, Crash, LogReport, PreloadProgress};

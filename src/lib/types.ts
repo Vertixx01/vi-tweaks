@@ -207,6 +207,8 @@ export interface BuildDetail {
   can: { live_look: "native" | "hook" | null; preload: boolean; shader_heap: boolean; custom_shaders: boolean; launch: boolean };
   command: { exe: string; args: string[]; env: Record<string, string>; notes: string[] } | null;
 }
+export interface HeapView { sizes: number[]; now: { program: string; profile: string | null; mb: number | null }[] | null }
+export interface Crash { unix: number | null; title: string; advice: string; line: string; said: string[]; count: number }
 export interface SettingChange { section: string | null; key: string; value: string }
 
 export interface PlanFile {

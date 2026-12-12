@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import hlsl from "../../shaders/grade.hlsli?raw";
 import { steadyTop, thin, niceTicks, valueAt } from "@/ui/charts";
 import { ago, bytes, duration, fixed, known, percent } from "./format";
-import { fold, parse } from "./log";
+import { exitText, fold, parse } from "./log";
 import { nitsToPq, pqToNits, tone, translate } from "./grade";
 
 describe("build output", () => {
@@ -25,6 +25,11 @@ describe("build output", () => {
     expect(parse("console        Xbox Series X")[0]).toMatchObject({ source: "console", text: "Xbox Series X" });
     expect(parse("1 of 9\r2 of 9\r")[0].text).toBe("2 of 9");
     expect(parse("thread 'main' panicked at x.rs")[0].level).toBe("error");
+  });
+  it("explains exit codes it knows and only shows the others", () => {
+    expect(exitText(-2005270523)).toBe("the graphics card stopped responding (0x887A0005)");
+    expect(exitText(1)).toBe("code 1");
+    expect(exitText(-1073740791)).toContain("0xC0000409");
   });
   it("folds lines that only differ in their numbers, and nothing else", () => {
     const rows = fold(parse([line("01.0", "INFO", "h", "30.0 fps, 5 draws"), line("02.0", "WARN", "h", "hitch"), line("03.0", "INFO", "h", "29.1 fps, 7 draws")].join("\n")));

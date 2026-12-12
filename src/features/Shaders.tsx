@@ -4,8 +4,8 @@ import { call, openUrl, reveal } from "@/lib/api";
 import { ago, bytes, gb } from "@/lib/format";
 import { useDetail } from "@/lib/look";
 import { attempt, confirm, go, review, runningFor, toast, useApp, useBuild } from "@/lib/store";
-import type { CacheView, CompileReport, Plan } from "@/lib/types";
-import { Button, Empty, Head, IconButton, Loading, Note, Tag } from "@/ui";
+import type { CacheView, CompileReport, HeapView, Plan } from "@/lib/types";
+import { Button, Empty, Head, IconButton, Loading, Note, Segments, Tag } from "@/ui";
 import { JobBar, runJob } from "./job";
 
 const nameOf = (v: CacheView, ids: string[]) => ids.map((id) => v.info.parts.find((p) => p.id === id)?.name ?? id).join(", ");
@@ -115,6 +115,41 @@ function Move({ buildId, blocked, done }: { buildId: string; blocked: string | f
   );
 }
 
+const heapSize = (mb: number | null) => (mb === null ? "512 MB, the driver's own size" : mb % 1024 ? `${mb} MB` : `${mb / 1024} GB`);
+/** Memory NVIDIA's driver keeps for shaders. Too little of it is a common cause of "device lost" crashes. */
+function ShaderMemory({ buildId, name, blocked }: { buildId: string; name: string; blocked: string | false }) {
+  const [view, setView] = useState<HeapView | null>(null);
+  const [size, setSize] = useState("2048");
+  const [busy, setBusy] = useState(false);
+  const load = useCallback(() => void call<HeapView | null>("shader_heap", { buildId }).then(setView, () => setView(null)), [buildId]);
+  useEffect(() => { setView(null); load(); }, [load]);
+  if (!view) return null;
+  const same = view.now?.every((e) => e.mb === Number(size));
+  const change = async () => {
+    if (!(await confirm({
+      title: "Change the NVIDIA driver profile?", action: "Continue",
+      body: <div className="stack"><p>{name} has its own command for this, and VI Tweaks runs it. Windows asks for administrator rights, because driver profiles are shared by the whole PC.</p>
+        <p>{view.now ? `It applies to every program named ${view.now.map((e) => e.program).join(", ")}, in whichever folder.` : "It applies to this build's program name."} It is not a file, so it does not appear in History. To go back, pick the other size here, or remove the profile with the build's own command.</p></div>,
+    }))) return;
+    setBusy(true);
+    if (await attempt("The profile was not changed", async () => { await call("raise_shader_heap", { buildId, mb: Number(size) }); return true; })) toast("good", "The build reports the profile was changed", "It counts from the next start.");
+    setBusy(false);
+    load();
+  };
+  return (
+    <section className="section">
+      <h2>Driver shader memory</h2>
+      <p>What NVIDIA's driver keeps free for shaders. When it fills up, the game can stop with error 0x887A0005. More of it leaves a little less for textures, and does not change the frame rate.</p>
+      {view.now ? <dl className="facts" style={{ margin: "8px 0 12px" }}>{view.now.map((e) => <div key={e.program} style={{ display: "contents" }}><dt title={e.profile ? `Driver profile “${e.profile}”` : "In no driver profile"}>{e.program}</dt><dd>{heapSize(e.mb)}</dd></div>)}</dl>
+        : <p className="dim" style={{ margin: "6px 0 12px" }}>This build cannot say what it is set to now.</p>}
+      <div className="row">
+        {view.sizes.length > 0 && <Segments label="Driver shader memory" value={size} change={setSize} choices={view.sizes.map((mb) => ({ value: String(mb), label: heapSize(mb) }))} />}
+        <Button small busy={busy} blocked={blocked || (same && "It is already this size")} onClick={() => void change()}>{view.sizes.length ? "Set" : "Let the build raise it"}</Button>
+      </div>
+    </section>
+  );
+}
+
 function Driver() {
   const [list, setList] = useState<{ name: string; path: string; bytes: number }[] | null>(null);
   useEffect(() => { call<typeof list>("driver_caches").then(setList, () => setList([])); }, []);
@@ -162,6 +197,7 @@ export function Shaders() {
   const running = useApp((s) => !!runningFor(s, build?.id));
   const job = useApp((s) => (s.jobs.preload || s.jobs.cache ? "Wait for the current job to finish" : null));
   const free = useApp((s) => s.sensors?.vram_total_mb);
+  const nvidia = useApp((s) => s.hardware?.gpus[s.hardware.primary_gpu_index]?.vendor === "Nvidia");
   const [view, setView] = useState<CacheView | null>(null);
   const [none, setNone] = useState<string | null>(null);
   const load = useCallback(() => {
@@ -183,6 +219,7 @@ export function Shaders() {
         <aside className="inspector" aria-label="Cache tools">
           <Preload buildId={build.id} name={build.name} can={!!detail?.can.preload} blocked={blocked} done={load} />
           {view && <Move buildId={build.id} blocked={blocked} done={load} />}
+          {nvidia && <ShaderMemory key={build.id} buildId={build.id} name={build.name} blocked={running && "Close the build first"} />}
           <Driver />
         </aside>
       </div>

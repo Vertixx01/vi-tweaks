@@ -63,6 +63,8 @@ pub struct Input<'a> {
     pub hardware: &'a HardwareReport,
     pub launch: &'a LaunchOptions,
     pub windows: WindowsState,
+    /// The driver's shader memory for this build's program, where the build can tell.
+    pub shader_heap: Option<crate::HeapEntry>,
     pub goal: Goal,
 }
 
@@ -227,14 +229,19 @@ pub fn recommend(i: &Input) -> Vec<Recommendation> {
     }
 
     // Shader heap
-    let has_profile = crate::launch::shader_heap_args(i.build).is_some();
-    if nvidia && has_profile {
+    let has_profile = crate::launch::heap_command(i.build).is_some();
+    let raised = i.shader_heap.as_ref().is_some_and(|h| h.mb.is_some_and(|mb| mb >= 1024));
+    if nvidia && has_profile && !raised {
         c.out.push(Recommendation {
             id: "shader-heap", title: "Raise NVIDIA's shader heap for this build".into(),
             why: "When the driver's 512 MB shader heap fills up, the game can stop with a \"device lost\" error (0x887A0005).".into(),
             benefit: "Prevents that crash. It does not change the frame rate.".into(),
             downside: "Reserves more card memory for shaders. Needs an administrator prompt.".into(),
-            basis: "The build's own help text. VI Tweaks cannot tell whether it is already set.".into(), origin: Origin::Developer,
+            basis: match &i.shader_heap {
+                Some(_) => "The build reports that the driver uses its own 512 MB now.",
+                None => "The build's own help text. This build cannot say whether it is already set.",
+            }.into(),
+            origin: if i.shader_heap.is_some() { Origin::Measured } else { Origin::Developer },
             applies: Applies::NextStart,
             undo: "Remove the profile with the build's own command, or in NVIDIA Control Panel.".into(), unconfirmed: false,
             planned: Vec::new(), action: Action::ShaderHeap,
@@ -294,7 +301,7 @@ mod tests {
         std::fs::write(s.join("settings.ini"), settings).unwrap();
         let build = vi_core::discovery::inspect_runner_exe(&d.path().join("vodka.exe"), None).unwrap();
         let settings = build_settings(&build).unwrap();
-        let r = recommend(&Input { build: &build, settings: &settings, hardware: hw, launch: &LaunchOptions::default(), windows: WindowsState { gpu_scheduling: Some(false) }, goal });
+        let r = recommend(&Input { build: &build, settings: &settings, hardware: hw, launch: &LaunchOptions::default(), windows: WindowsState { gpu_scheduling: Some(false) }, shader_heap: None, goal });
         (d, build, r)
     }
     const EXE: &[u8] = b"MZ VODKA-BUILD-ID: upscaler upscaler_mode texture_detail frame_generation frame_generator reflex desired_fps frame_rate";

@@ -3,9 +3,9 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { chooseBuild } from "@/app/frame";
 import { consoles, copy, startBlocked, startBuild } from "@/lib/actions";
 import { call, openUrl, reveal } from "@/lib/api";
-import { sentence } from "@/lib/format";
-import { attempt, editConfig, launchFor, review, runningFor, scan, set, toast, useApp, useBuild } from "@/lib/store";
-import type { Build, BuildDetail, LogReport, Option, Plan, Report, Start } from "@/lib/types";
+import { ago, sentence } from "@/lib/format";
+import { attempt, editConfig, go, launchFor, review, runningFor, scan, set, toast, useApp, useBuild } from "@/lib/store";
+import type { Build, BuildDetail, Crash, LogReport, Option, Plan, Report, Start } from "@/lib/types";
 import { Button, Empty, Head, IconButton, Loading, Menu, Note, RightClick, SearchBox, Segments, Select, Setting, Switch, Tag } from "@/ui";
 import { OutputLog } from "@/ui/log";
 import { keyOf, OptionRow, SaveEdits, useEdits } from "./options";
@@ -169,11 +169,35 @@ function Leftovers({ build }: { build: Build }) {
   );
 }
 
+function Crashes({ list, buildId }: { list: Crash[]; buildId: string }) {
+  const entry = (c: Crash) => (
+    <div className="stack" style={{ gap: 4 }}>
+      <p><b>{c.title}</b> <span className="dim">{c.unix ? ago(c.unix * 1000) : "at an unknown time"}</span></p>
+      <p>{c.advice}</p>
+      <details><summary className="small">What the build wrote</summary><code className="selectable dim" style={{ overflowWrap: "anywhere" }}>{[c.line, ...c.said].join("\n")}</code></details>
+    </div>
+  );
+  const [last, ...older] = list;
+  return (
+    <Note tone="warn">
+      <p className="small dim">Last crash this build recorded</p>
+      {entry(last)}
+      <div className="row">
+        <Button small icon={FolderOpen} onClick={() => void attempt("Explorer could not open it", () => reveal("crashes", buildId))}>Show the file</Button>
+        {/shader memory/i.test(last.advice) && <Button small onClick={() => go("shaders")}>Open Shaders</Button>}
+      </div>
+      {older.length > 0 && <details style={{ marginTop: 8 }}><summary>{older.length === 1 ? "1 earlier crash" : `${older.length} earlier crashes`}</summary><div className="stack">{older.map((c, i) => <div key={i}>{entry(c)}</div>)}</div></details>}
+    </Note>
+  );
+}
+
 function Output({ build }: { build: Build }) {
   const running = useApp((s) => !!runningFor(s, build.id));
   const [text, setText] = useState<string | null>();
   const [report, setReport] = useState<LogReport | null>();
+  const [crashes, setCrashes] = useState<Crash[]>([]);
   const load = useCallback(() => {
+    call<Crash[]>("crashes", { buildId: build.id }).then(setCrashes, () => setCrashes([]));
     void attempt("The output could not be read", () => call<string | null>("build_output", { buildId: build.id })).then((t) => setText(t ?? null));
     void attempt("The log could not be read", () => call<LogReport | null>("log_report", { buildId: build.id })).then((r) => setReport(r ?? null));
   }, [build.id]);
@@ -186,8 +210,8 @@ function Output({ build }: { build: Build }) {
   if (text === undefined || report === undefined) return <Loading>Reading logs</Loading>;
   return (
     <div className="output">
-      {report && report.problems.length > 0 && (
-        <div className="problems stack">{report.problems.map((p) => <Note key={p.title} tone="warn"><b>{p.title}</b>{p.count > 1 && <span className="dim"> {p.count} times</span>}<p>{p.advice}</p><code className="selectable dim" style={{ overflowWrap: "anywhere" }}>{p.line}</code></Note>)}</div>
+      {(crashes.length > 0 || (report && report.problems.length > 0)) && (
+        <div className="problems stack">{crashes.length > 0 && <Crashes list={crashes} buildId={build.id} />}{report?.problems.map((p) => <Note key={p.title} tone="warn"><b>{p.title}</b>{p.count > 1 && <span className="dim"> {p.count} times</span>}<p>{p.advice}</p><code className="selectable dim" style={{ overflowWrap: "anywhere" }}>{p.line}</code></Note>)}</div>
       )}
       <div className="row between" style={{ flex: "none" }}>
         <p className="muted">{running ? "Printed since this start. Keeps up while the build runs." : text ? "Printed by the last start from VI Tweaks." : "Output shows up here after you start this build from VI Tweaks."}{report && !report.problems.length && " No known problems in its newest log."}</p>

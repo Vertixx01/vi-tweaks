@@ -190,6 +190,8 @@ const answers: Record<string, (a: any) => unknown> = {
   start: (): Start => ({ version: "sample", config, report, notices: [], families: [...new Map(report.builds.map((b) => [b.family, { id: b.family, name: b.family_name }])).values()], neutral_look: neutral }),
   save_config: (a) => (config = a.config), hardware: () => hardware, scan: () => report, build_detail: (a) => detail(a.buildId), community: () => community, history: () => history,
   plan_settings: (a) => plan(a.label), plan_cleanup: () => null, apply_plan: () => ({}), undo_change: () => ({}), correct_build: () => report,
+  crashes: (a) => (a.buildId === "sample-a" ? [{ unix: Date.now() / 1000 - 9000, title: "Sample crash", advice: "Sample advice about driver shader memory.", line: "sample: what the build wrote", said: ["sample words"], count: 1 }, { unix: null, title: "Older sample crash", advice: "Sample advice.", line: "sample: older", said: [], count: 2 }] : []),
+  shader_heap: () => ({ sizes: [1024, 2048], now: [{ program: "sample.exe", profile: "sample", mb: 1024 }] }), raise_shader_heap: () => null,
   saves: () => saves, plan_saves: () => ({ plan: plan("Use sample saves"), warnings: ["Sample warning."] }), pick_saves: () => null, export_saves: () => true, back_up_saves: () => null, delete_save_backup: () => null,
   launch: (a) => { running = { pid: 4242, since: Date.now(), id: a.buildId }; return { pid: 4242, notes: [] }; }, stop: () => { running = null; recording = null; },
   build_output: () => sampleOutput, log_report: () => ({ file: "sample.log", replaced: 0, refused: [], problems: [{ title: "Sample problem", advice: "Sample advice.", line: "sample log line", count: 3 }], partial: false }),

@@ -11,7 +11,8 @@ use std::sync::atomic::Ordering;
 use std::time::Instant;
 use tauri::{Emitter, Manager};
 use vi_adapters::{
-    build_launch_plan, build_preload_plan, build_settings, change_settings, hook_support, recommend, shader_heap_args, BuildSettings, Goal,
+    build_launch_plan, build_preload_plan, build_settings, change_settings, heap_args, heap_command, hook_support, parse_heap_report, recommend, BuildSettings, Goal, HeapCommand, HeapEntry,
+    HEAP_SIZES,
     LaunchInputs, LaunchPlan, Recommendation, SettingChange, WindowsState,
 };
 use vi_core::discovery::{discover_workspace, inspect_runner_exe, GAME_EXE};
@@ -121,7 +122,7 @@ pub async fn build_detail(app: AppHandle, build_id: String) -> Result<BuildDetai
             can: Capabilities {
                 live_look: if b.family == "vi-tweaks-build" { Some("native") } else { hook_support(&b).map(|_| "hook") },
                 preload: build_preload_plan(&b, Path::new(".")).is_ok(),
-                shader_heap: shader_heap_args(&b).is_some(),
+                shader_heap: heap_command(&b).is_some(),
                 custom_shaders: b.paths.shader_replace.is_some(),
                 launch: command.is_some(),
             },
@@ -156,6 +157,7 @@ pub async fn recommendations(app: AppHandle, build_id: String, goal: Goal) -> Re
             hardware: &s.hardware()?,
             launch: &s.config.get().launch_for(&build_id),
             windows: WindowsState { gpu_scheduling: gpu_scheduling() },
+            shader_heap: heap_report(&b)?.and_then(|l| l.into_iter().find(|e| b.exe_path.file_name().is_some_and(|n| n.eq_ignore_ascii_case(&e.program)))),
             goal,
             build: &b,
         }))
@@ -295,6 +297,17 @@ pub async fn log_report(app: AppHandle, build_id: String) -> Result<Option<vi_sh
     .await
 }
 
+/// The build's own crash reports, newest first.
+#[tauri::command]
+pub async fn crashes(app: AppHandle, build_id: String) -> Result<Vec<vi_shaders::Crash>, String> {
+    blocking(&app, move |s| {
+        let b = s.build(&build_id)?;
+        let Some(data) = &b.paths.data else { return Ok(Vec::new()) };
+        Ok(vi_shaders::read_crashes(&data.join(vi_core::discovery::TITLE_ID).join("crashes.log"))?)
+    })
+    .await
+}
+
 #[derive(Serialize)]
 pub struct PreloadResult {
     cancelled: bool,
@@ -347,12 +360,43 @@ pub fn cancel_job(state: tauri::State<'_, AppState>, job: String) {
     state.cancel(&job);
 }
 
-/// Runs the build's own driver-profile command behind Windows' administrator prompt.
+/// Asks the build what the driver sets aside for shaders. None when it has no such report.
+fn heap_report(b: &vi_core::DetectedBuild) -> Result<Option<Vec<HeapEntry>>> {
+    if heap_command(b) != Some(HeapCommand::Sized { reports: true }) {
+        return Ok(None);
+    }
+    let out = quiet(&b.exe_path).arg("nv-profile").current_dir(&b.root_dir).stdin(Stdio::null()).output()?;
+    Ok(Some(parse_heap_report(&String::from_utf8_lossy(&out.stdout))).filter(|l| !l.is_empty()))
+}
+
+#[derive(Serialize)]
+pub struct HeapView {
+    /// Sizes to choose from. Empty when the build decides.
+    sizes: Vec<u32>,
+    /// None when the build cannot say.
+    now: Option<Vec<HeapEntry>>,
+}
+
+/// What the driver sets aside for shaders now, from the build's own report.
 #[tauri::command]
-pub async fn raise_shader_heap(app: AppHandle, build_id: String) -> Result<(), String> {
+pub async fn shader_heap(app: AppHandle, build_id: String) -> Result<Option<HeapView>, String> {
     blocking(&app, move |s| {
         let b = s.build(&build_id)?;
-        let args = shader_heap_args(&b).context("This build has no command for it.")?;
+        Ok(match heap_command(&b) {
+            None => None,
+            Some(HeapCommand::Fixed) => Some(HeapView { sizes: Vec::new(), now: None }),
+            Some(HeapCommand::Sized { .. }) => Some(HeapView { sizes: HEAP_SIZES.to_vec(), now: heap_report(&b)? }),
+        })
+    })
+    .await
+}
+
+/// Runs the build's own driver-profile command behind Windows' administrator prompt.
+#[tauri::command]
+pub async fn raise_shader_heap(app: AppHandle, build_id: String, mb: u32) -> Result<(), String> {
+    blocking(&app, move |s| {
+        let b = s.build(&build_id)?;
+        let args = heap_args(heap_command(&b).context("This build has no command for it.")?, mb)?;
         // Values travel in the environment, so none of their text is run as a script.
         let status = quiet("powershell.exe")
             .args(["-NoProfile", "-NonInteractive", "-Command",

@@ -82,6 +82,7 @@ describe("build output", () => {
     await open("builds");
     await userEvent.click(await screen.findByRole("radio", { name: "Output" }));
     const log = await screen.findByRole("log");
+    expect(screen.getByText("Sample crash")).toBeTruthy();
     expect(log.textContent).not.toContain("[2m");
     await userEvent.click(screen.getByRole("radio", { name: /Warnings/ }));
     expect(within(log).getAllByRole("button")).toHaveLength(1);
@@ -166,6 +167,19 @@ describe("shaders", () => {
     act(() => set({ live: running("sample-a") }));
     await userEvent.click(screen.getByRole("button", { name: "Clear" }));
     expect(screen.queryByRole("dialog")).toBeNull();
+  });
+  it("changes the driver's shader memory only to another size and after asking", async () => {
+    await open("shaders");
+    const part = (await screen.findByText("Driver shader memory", { selector: "h2" })).closest("section") as HTMLElement;
+    expect(within(part).getByText("sample.exe").nextElementSibling?.textContent).toBe("1 GB");
+    await userEvent.click(within(part).getByRole("radio", { name: "1 GB" }));
+    await userEvent.click(within(part).getByRole("button", { name: "Set" }));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    await userEvent.click(within(part).getByRole("radio", { name: "2 GB" }));
+    await userEvent.click(within(part).getByRole("button", { name: "Set" }));
+    expect(calls("raise_shader_heap")).toHaveLength(0);
+    await userEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Continue" }));
+    expect(calls("raise_shader_heap")).toEqual([{ buildId: "sample-a", mb: 2048 }]);
   });
   it("says so when there is no cache yet", async () => {
     reply("cache_info", () => { throw "No shader cache was found for this build. Start it once first."; });

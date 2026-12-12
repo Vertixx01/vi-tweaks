@@ -1,5 +1,6 @@
 import { useSyncExternalStore } from "react";
 import { call, on } from "./api";
+import { exitText } from "./log";
 import type {
   Build, Community, Config, Hardware, JobEvent, LaunchOptions, Live, Look, Plan, Report, RunningBuild, Sensors, Start,
 } from "./types";
@@ -158,7 +159,7 @@ export async function begin() {
     // Its first run makes files VI Tweaks could not have seen before.
     void call<Start>("start").then((s) => set({ report: s.report }), () => {});
     if (e.ours && e.code) {
-      toast("bad", `${e.build_name} stopped with code ${e.code}`, e.seconds < 20 ? "It closed soon after starting. Its output may say why." : undefined, {
+      toast("bad", `${e.build_name} stopped: ${exitText(e.code)}`, e.seconds < 20 ? "It closed soon after starting. Its output may say why." : undefined, {
         label: "Show its output", run: () => { set({ showOutput: true }); go("builds"); },
       });
     } else toast("info", `${e.build_name} closed`);

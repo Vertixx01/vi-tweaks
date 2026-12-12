@@ -68,6 +68,17 @@ export function parse(output: string): Line[] {
   return out;
 }
 
+/** What an exit code most likely means, or the plain number. Windows gives large ones as negative numbers. */
+export function exitText(code: number): string {
+  const known: Record<string, string> = {
+    "0x887A0005": "the graphics card stopped responding", "0x887A0006": "the graphics card hung", "0x887E0003": "DirectX's own library did not fit",
+    "0xC0000005": "it read or wrote memory that was not there", "0xC0000409": "it stopped itself after finding damaged memory", "0xC000013A": "it was closed from its console",
+    "0xC0000135": "a library it needs is missing", "0xC000007B": "a library beside it is the wrong kind",
+  };
+  const hex = `0x${(code >>> 0).toString(16).toUpperCase().padStart(8, "0")}`;
+  return known[hex] ? `${known[hex]} (${hex})` : Math.abs(code) > 0xffff ? `code ${hex}` : `code ${code}`;
+}
+
 const shape = (l: Line) => `${l.level}|${l.source}|${l.text.split(/\s[A-Za-z_]\w*=/)[0].replace(/\b0x[\da-f]+\b|\b[\da-f]{12,}\b|[\d.]+/gi, "#").slice(0, 70)}`;
 
 /** Puts lines that only differ in their numbers on one row, which shows the newest and how many there were. */

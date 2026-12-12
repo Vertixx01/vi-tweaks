@@ -1,7 +1,7 @@
 import { ArrowRight, ExternalLink, RefreshCw } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { call, openUrl } from "@/lib/api";
-import { attempt, confirm, editConfig, go, review, runningFor, toast, useApp, useBuild } from "@/lib/store";
+import { attempt, editConfig, go, review, runningFor, toast, useApp, useBuild } from "@/lib/store";
 import type { Plan, Recommendation } from "@/lib/types";
 import { Button, Empty, Head, Loading, Note, Segments, Source, Tag } from "@/ui";
 import { when } from "./options";
@@ -29,7 +29,7 @@ function Detail({ r, running, act, busy }: { r: Recommendation; running: boolean
       <div style={{ marginTop: 18 }}>
         {a.kind === "settings" && <Button kind="primary" busy={busy} blocked={running && "Close the build first. It rewrites its options while it runs."} onClick={() => act(r)}>Review this change</Button>}
         {a.kind === "launch" && <Button kind="primary" busy={busy} onClick={() => act(r)}>Use this</Button>}
-        {a.kind === "shader-heap" && <Button kind="primary" busy={busy} blocked={running && "Close the build first"} onClick={() => act(r)}>Ask the build to do it</Button>}
+        {a.kind === "shader-heap" && <Button kind="primary" onClick={() => go("shaders")}>Open it on Shaders</Button>}
         {a.kind === "manual" && (a.open ? <Button icon={ExternalLink} onClick={() => act(r)}>Open Windows Settings</Button> : <p className="muted">This one is yours to do. VI Tweaks does not close other programs.</p>)}
       </div>
     </aside>
@@ -76,10 +76,6 @@ export function Optimize() {
     if (a.kind === "settings") await apply([r], r.title);
     if (a.kind === "launch") { await editConfig((c) => ({ ...c, launch: { ...c.launch, [build.id]: a.options } })); toast("good", "Saved", "Used the next time you start this build."); }
     if (a.kind === "manual" && a.open) await attempt("Windows Settings did not open", () => openUrl(a.open!));
-    if (a.kind === "shader-heap" && await confirm({
-      title: "Change the NVIDIA driver profile?", action: "Continue",
-      body: <div className="stack"><p>{build.name} has its own command for this, and VI Tweaks runs it. Windows asks for administrator rights, because driver profiles are shared by the whole PC.</p><p>It changes the profile for this build only. This is not a file, so it does not appear in History. {r.undo}</p></div>,
-    }) && (await attempt("The profile was not changed", async () => { await call("raise_shader_heap", { buildId: build.id }); return true; }))) toast("good", "The build reports the profile was changed");
     setBusy(false);
   };
   const gpu = hardware?.gpus[hardware.primary_gpu_index];

@@ -133,18 +133,61 @@ pub fn build_launch_plan(build: &DetectedBuild, game_exe: &Path, options: &Launc
     })
 }
 
-/// The build's own command that raises NVIDIA's shader heap, as arguments. None when it has no such command.
-pub fn shader_heap_args(build: &DetectedBuild) -> Option<Vec<String>> {
+/// How a build can change the memory NVIDIA's driver sets aside for shaders.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum HeapCommand {
+    /// `nv-profile`: takes a size, and without one only reports.
+    Sized { reports: bool },
+    /// `nvprofile`: always writes its own fixed size.
+    Fixed,
+}
+
+/// The sizes `nv-profile` accepts, in MB.
+pub const HEAP_SIZES: [u32; 2] = [1024, 2048];
+
+pub fn heap_command(build: &DetectedBuild) -> Option<HeapCommand> {
     let image = read_exe(&build.exe_path)?;
     if build.launch == LaunchStyle::None {
         None
     } else if image.contains("nv-profile") {
-        Some(vec!["nv-profile".into(), "--mb".into(), "2048".into()])
-    } else if image.contains("nvprofile") {
-        Some(vec!["nvprofile".into()])
+        // Asked without a size only where the program holds the words of that report, since another build might write.
+        Some(HeapCommand::Sized { reports: image.contains("in no profile, shader heap") })
     } else {
-        None
+        image.contains("nvprofile").then_some(HeapCommand::Fixed)
     }
+}
+
+pub fn heap_args(command: HeapCommand, mb: u32) -> Result<Vec<String>> {
+    match command {
+        HeapCommand::Fixed => Ok(vec!["nvprofile".into()]),
+        HeapCommand::Sized { .. } if HEAP_SIZES.contains(&mb) => Ok(vec!["nv-profile".into(), "--mb".into(), mb.to_string()]),
+        HeapCommand::Sized { .. } => bail!("{mb} MB is not a size the build accepts."),
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct HeapEntry {
+    /// The program name the driver goes by. Every program with this name shares the setting.
+    pub program: String,
+    pub profile: Option<String>,
+    /// None is the driver's own size.
+    pub mb: Option<u32>,
+}
+
+/// Reads lines such as `larp.exe: profile "larp", shader heap 1024 MiB (0x40000000)`.
+pub fn parse_heap_report(text: &str) -> Vec<HeapEntry> {
+    text.lines()
+        .filter_map(|line| {
+            let (program, rest) = line.trim().split_once(": ")?;
+            let (place, value) = rest.split_once(", shader heap ")?;
+            let profile = match place {
+                "in no profile" => None,
+                p => Some(p.strip_prefix("profile \"")?.strip_suffix('"')?.to_string()),
+            };
+            let mb = if value.starts_with("not set") { None } else { Some(value.split_once(" MiB")?.0.parse().ok()?) };
+            Some(HeapEntry { program: program.to_string(), profile, mb })
+        })
+        .collect()
 }
 
 /// Builds shaders ahead of time with the build's own command. Only offered where that command exists.
@@ -228,6 +271,19 @@ mod tests {
         let p = build_launch_plan(&b, Path::new("g.exe"), &o, &LaunchInputs { link: None, hook: Some("h.asi".into()) }).unwrap();
         assert_eq!(p.env["LARP_LOAD_DLLS"], "h.asi");
         assert!(p.notes.is_empty());
+    }
+
+    #[test]
+    fn shader_heap_is_only_asked_for_where_the_build_reports_it() {
+        let of = |exe: &[u8]| heap_command(&build("larp.exe", exe, "LarpCity v1.0.0").1);
+        assert_eq!(of(b"MZ nv-profile : in no profile, shader heap "), Some(HeapCommand::Sized { reports: true }));
+        assert_eq!(of(b"MZ nv-profile"), Some(HeapCommand::Sized { reports: false }));
+        assert_eq!(of(b"MZ nvprofile"), Some(HeapCommand::Fixed));
+        assert_eq!(of(b"MZ"), None);
+        assert!(heap_args(HeapCommand::Sized { reports: true }, 4096).is_err());
+        let text = "larp.exe: profile \"larp\", shader heap 1024 MiB (0x40000000)\r\nMiniVI.exe: in no profile, shader heap not set (the driver's 512 MiB)\r\nsomething else: entirely\n";
+        let entry = |p: &str, profile: Option<&str>, mb| HeapEntry { program: p.into(), profile: profile.map(Into::into), mb };
+        assert_eq!(parse_heap_report(text), [entry("larp.exe", Some("larp"), Some(1024)), entry("MiniVI.exe", None, None)]);
     }
 
     #[test]
