@@ -201,6 +201,8 @@ const answers: Record<string, (a: any) => unknown> = {
     options: [{ id: "Sensitivity", label: "Sample speed", about: "", values: [], range: [0.005, 5], default: "0.1", value: "0.1" }, { id: "InvertY", label: "Sample invert", about: "", values: [["1", "On"], ["0", "Off"]], range: null, default: "0", value: "0" }],
   }), plan_controls: () => plan("Sample keys"),
   updates: () => ({ checked_at: 1, problem: null, builds: [{ build_id: "sample-a", project: "Sample project", based_on: true, tag: "v9.9.9", published_at: days(1), url: "https://example.com", newer: true }, { build_id: "sample-b", project: "Sample B", based_on: false, tag: "v0.0.1", published_at: null, url: "https://example.com", newer: false }] }),
+  installed_mods: (a) => (a.buildId !== "sample-a" ? null : { folder: "C:\\Sample\\mods", exists: true, held_back: null, shared_with: ["Sample build B"], items: [{ file: "SampleHost.dll", on: true, bytes: 904704, modified: 1, version: "0.0.1", loaded_by: null }, { file: "SampleMenu.asi", on: false, bytes: 1e6, modified: null, version: null, loaded_by: null }] }),
+  plan_mod: () => plan("Sample mod"),
   saves: () => saves, plan_saves: () => ({ plan: plan("Use sample saves"), warnings: ["Sample warning."] }), pick_saves: () => null, export_saves: () => true, back_up_saves: () => null, delete_save_backup: () => null,
   launch: (a) => { running = { pid: 4242, since: Date.now(), id: a.buildId }; return { pid: 4242, notes: [] }; }, stop: () => { running = null; recording = null; },
   build_output: () => sampleOutput, log_report: () => ({ file: "sample.log", replaced: 0, refused: [], problems: [{ title: "Sample problem", advice: "Sample advice.", line: "sample log line", count: 3 }], partial: false }),

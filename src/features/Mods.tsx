@@ -1,10 +1,10 @@
-import { Bookmark, ExternalLink } from "lucide-react";
-import { useMemo, useState } from "react";
-import { openUrl } from "@/lib/api";
-import { ago, sentence } from "@/lib/format";
-import { editConfig, loadCommunity, useApp } from "@/lib/store";
-import type { Mod } from "@/lib/types";
-import { Button, Empty, Head, Loading, Note, SearchBox, Segments, Select, Tag } from "@/ui";
+import { Bookmark, ExternalLink, FolderOpen, RefreshCw } from "lucide-react";
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
+import { call, openUrl, reveal } from "@/lib/api";
+import { ago, bytes, sentence } from "@/lib/format";
+import { attempt, editConfig, loadCommunity, review, useApp, useBuild } from "@/lib/store";
+import type { InstalledMod, InstalledMods, Mod, Plan } from "@/lib/types";
+import { Button, Empty, Head, Loading, Note, SearchBox, Segments, Select, Setting, Switch, Tag, Tip } from "@/ui";
 import { DataAge } from "./Community";
 
 /** What is known about whether the project is alive. */
@@ -18,7 +18,60 @@ function health(m: Mod): { tone: "bad" | "warn" | "good" | "info"; text: string;
 
 type Sort = "trending" | "likes" | "updated" | "name";
 
+type View = "community" | "here";
+const VIEWS: { value: View; label: string }[] = [{ value: "community", label: "Community" }, { value: "here", label: "On this PC" }];
+
+/** What is in the folder the chosen build loads mods from. Off means moved out of that folder, not deleted. */
+function Installed({ views }: { views: ReactNode }) {
+  const build = useBuild();
+  const running = useApp((s) => s.live.running.length > 0);
+  const [mods, setMods] = useState<InstalledMods | null>();
+  const [error, setError] = useState<string | null>(null);
+  const load = useCallback(() => {
+    if (!build) return;
+    setError(null);
+    call<InstalledMods | null>("installed_mods", { buildId: build.id }).then(setMods, (e) => setError(String(e)));
+  }, [build?.id]);
+  useEffect(() => { setMods(undefined); load(); }, [load]);
+  const turn = async (m: InstalledMod, on: boolean) => {
+    const plan = await attempt(`${m.file} was not changed`, () => call<Plan>("plan_mod", { buildId: build!.id, file: m.file, on }));
+    if (plan && (await review(plan, undefined, [`${m.file} is ${on ? "on" : "off"}`, "It counts from the next start. You can undo this from History."]))) load();
+  };
+  const reading = !error && mods === undefined;
+  return (
+    <>
+      <Head title="Mods" actions={views}>{build ? `What ${build.name} loads when it starts. Turning one off moves it to a folder beside it, so nothing is lost.` : "Choose a build in the title bar to see its mods."}</Head>
+      <div className="split-main" style={{ padding: "0 24px 24px" }}>
+        {!build ? null : error ? <Empty title="The mods could not be read" actions={<Button onClick={load}>Try again</Button>}>{error}</Empty> : reading ? <Loading>Reading the mods folder</Loading> : !mods ? (
+          <Empty title="This build loads no mods">{build.name} has no mod loader that VI Tweaks knows, so a mods folder beside it would be ignored.</Empty>
+        ) : (
+          <div className="stack">
+            <Note tone="warn">Mods run inside the game with all the rights you have on this PC. VI Tweaks has not checked these files, so keep only ones you trust.</Note>
+            {mods.held_back && mods.items.length > 0 && <Note>{mods.held_back}</Note>}
+            {mods.shared_with.length > 0 && <Note>{mods.shared_with.join(", ")} {mods.shared_with.length === 1 ? "reads" : "read"} the same folder, so a change here counts there too.</Note>}
+            {mods.items.length ? mods.items.map((m) => (
+              <Setting key={`${m.file}${m.on}`} title={m.file} about={[
+                m.loaded_by && `Loaded by ${m.loaded_by}`, m.version && `Calls itself version ${m.version}`, bytes(m.bytes), m.modified && `changed ${ago(m.modified * 1000)}`,
+              ].filter(Boolean).join(", ")}>
+                {running ? <Tip text="Close the game first"><span tabIndex={0}><Switch label={m.file} on={m.on} disabled change={() => {}} /></span></Tip> : <Switch label={m.file} on={m.on} change={(on) => void turn(m, on)} />}
+              </Setting>
+            )) : <p className="muted">{mods.exists ? "Its mods folder is empty." : "It has no mods folder yet."}</p>}
+            <div className="row"><Button small icon={FolderOpen} blocked={!mods.exists && "The folder does not exist yet"} onClick={() => void attempt("Explorer could not open it", () => reveal("mods", build.id))}>Open folder</Button><Button small icon={RefreshCw} onClick={load}>Read again</Button></div>
+            <p className="dim small">Looks in <span className="mono selectable">{mods.folder}</span></p>
+          </div>
+        )}
+      </div>
+    </>
+  );
+}
+
 export function Mods() {
+  const [view, setView] = useState<View>("community");
+  const views = <Segments label="Mods to show" value={view} change={setView} choices={VIEWS} />;
+  return view === "here" ? <Installed views={views} /> : <Listed views={views} />;
+}
+
+function Listed({ views }: { views: ReactNode }) {
   const data = useApp((s) => s.community);
   const saved = useApp((s) => s.config.saved_mods);
   const builds = useApp((s) => s.report.builds);
@@ -42,10 +95,10 @@ export function Mods() {
   const categories = [...new Set(all.map((x) => x.category))].sort();
   const mine = builds.filter((b) => b.portwatch_id);
   const keep = (id: string) => void editConfig((c) => ({ ...c, saved_mods: c.saved_mods.includes(id) ? c.saved_mods.filter((x) => x !== id) : [...c.saved_mods, id] }));
-  if (!data?.mods) return <><Head title="Mods" actions={<DataAge data={data} />} />{data ? <Empty title="No mod list yet" actions={<Button onClick={() => void loadCommunity(true)}>Fetch it</Button>}>{data.problems.join(" ") || "Refresh to fetch it from PortWatch."}</Empty> : <Loading>Reading the mod list</Loading>}</>;
+  if (!data?.mods) return <><Head title="Mods" actions={<><DataAge data={data} />{views}</>} />{data ? <Empty title="No mod list yet" actions={<Button onClick={() => void loadCommunity(true)}>Fetch it</Button>}>{data.problems.join(" ") || "Refresh to fetch it from PortWatch."}</Empty> : <Loading>Reading the mod list</Loading>}</>;
   return (
     <>
-      <Head title="Mods" actions={<DataAge data={data} />}>Community projects listed by PortWatch. VI Tweaks shows what is known about each and opens its page. It never downloads or runs them for you.</Head>
+      <Head title="Mods" actions={<><DataAge data={data} />{views}</>}>Community projects listed by PortWatch. VI Tweaks shows what is known about each and opens its page. It never downloads or runs them for you.</Head>
       <div className="row wrap" style={{ padding: "0 24px 12px", gap: 10 }}>
         <div style={{ width: 240 }}><SearchBox label={`Search ${all.length} projects`} value={find} change={setFind} /></div>
         <Select label="Kind" value={category} change={setCategory} choices={[{ value: "all", label: "Every kind" }, ...categories.map((c) => ({ value: c, label: sentence(c) }))]} />

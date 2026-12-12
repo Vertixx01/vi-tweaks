@@ -127,6 +127,24 @@ describe("controls", () => {
   });
 });
 
+describe("installed mods", () => {
+  it("are switched through the review dialog, and say who else reads the folder", async () => {
+    await open("mods");
+    await userEvent.click(await screen.findByRole("radio", { name: "On this PC" }));
+    expect(await screen.findByText(/Sample build B reads the same folder/)).toBeTruthy();
+    await userEvent.click(screen.getByRole("switch", { name: "SampleMenu.asi" }));
+    expect(await screen.findByRole("dialog")).toBeTruthy();
+    expect(calls("plan_mod")).toEqual([{ buildId: "sample-a", file: "SampleMenu.asi", on: true }]);
+    expect(calls("apply_plan")).toHaveLength(0);
+  });
+  it("cannot be switched while a game runs", async () => {
+    set({ live: running("sample-a") });
+    await open("mods");
+    await userEvent.click(await screen.findByRole("radio", { name: "On this PC" }));
+    expect((await screen.findByRole("switch", { name: "SampleHost.dll" })).hasAttribute("disabled")).toBe(true);
+  });
+});
+
 describe("newer versions", () => {
   it("are pointed out only on the build that has one, and only link to it", async () => {
     await open("builds");

@@ -220,6 +220,8 @@ export interface ControlOption { id: string; label: string; about: string; value
 export interface Controls { file: string; exists: boolean; actions: ControlAction[]; options: ControlOption[]; accepted: string[]; has_sets: boolean; blocked: string | null }
 export interface Update { build_id: string; project: string; based_on: boolean; tag: string; published_at: string | null; url: string; newer: boolean | null }
 export interface Updates { checked_at: number | null; builds: Update[]; problem: string | null }
+export interface InstalledMod { file: string; on: boolean; bytes: number; modified: number | null; version: string | null; loaded_by: string | null }
+export interface InstalledMods { folder: string; exists: boolean; items: InstalledMod[]; held_back: string | null; shared_with: string[] }
 export interface SettingChange { section: string | null; key: string; value: string }
 
 export interface PlanFile {

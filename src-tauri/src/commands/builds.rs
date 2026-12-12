@@ -317,6 +317,44 @@ pub async fn plan_controls(app: AppHandle, build_id: String, changes: Vec<vi_ada
     .await
 }
 
+#[derive(Serialize)]
+pub struct ModsView {
+    #[serde(flatten)]
+    mods: vi_adapters::InstalledMods,
+    /// Other builds here that read the same folder.
+    shared_with: Vec<String>,
+}
+
+fn same_mods(s: &AppState, b: &vi_core::DetectedBuild) -> Vec<vi_core::DetectedBuild> {
+    let folder = vi_adapters::mods_folder(b);
+    s.report.get().builds.iter().filter(|x| x.id != b.id && folder.is_some() && vi_adapters::mods_folder(x) == folder).cloned().collect()
+}
+
+/// The mods in the folder this build loads from. None when it has no loader VI Tweaks knows.
+#[tauri::command]
+pub async fn installed_mods(app: AppHandle, build_id: String) -> Result<Option<ModsView>, String> {
+    blocking(&app, move |s| {
+        let b = s.build(&build_id)?;
+        let Some(mods) = vi_adapters::installed_mods(&b)? else { return Ok(None) };
+        Ok(Some(ModsView { mods, shared_with: same_mods(s, &b).into_iter().map(|b| b.name).collect() }))
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn plan_mod(app: AppHandle, build_id: String, file: String, on: bool) -> Result<PlanView, String> {
+    blocking(&app, move |s| {
+        let b = s.build(&build_id)?;
+        let idle: Vec<_> = std::iter::once(b.exe_path.clone()).chain(same_mods(s, &b).into_iter().map(|b| b.exe_path)).collect();
+        idle.iter().try_for_each(|exe| ensure_idle(exe))?;
+        let changes = vi_adapters::switch_mod(&b, &file, on)?;
+        let folder = vi_adapters::mods_folder(&b).context("This build has no mods folder.")?;
+        let allowed = vec![vi_adapters::off_folder(&folder), folder];
+        s.propose(crate::state::Plan { scope: b.id.clone(), label: format!("Turn {file} {}", if on { "on" } else { "off" }), allowed, changes, idle, saves: None })
+    })
+    .await
+}
+
 /// The build's own crash reports, newest first.
 #[tauri::command]
 pub async fn crashes(app: AppHandle, build_id: String) -> Result<Vec<vi_shaders::Crash>, String> {
