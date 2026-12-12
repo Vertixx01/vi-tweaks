@@ -48,6 +48,9 @@ Updated 2026-12-12. "Tested" means it was run and the result checked. Nothing he
 | DLSS Ray Reconstruction library | In the list, not downloaded yet |
 | AMD and Intel cards | Memory and load come from Windows. Not tested on that hardware |
 | Scaling above 100% | Handled in code, not tested on a scaled display |
+| Performance overlay over the game window | Added in 0.1.1. Not checked for this page |
+| Get vi-tweaks build | Added in 0.1.1. Not run for this page |
+| Bundled replacement shader pack | Added in 0.1.1. Compile and install not checked for this page |
 
 ## Not supported
 
