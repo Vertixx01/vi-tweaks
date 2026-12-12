@@ -3,7 +3,7 @@ import { useMemo, useState } from "react";
 import { call, openUrl } from "@/lib/api";
 import { nitsToPq, pqToNits, tone } from "@/lib/grade";
 import { useDetail, useLook } from "@/lib/look";
-import { attempt, go, runningFor, set, useApp } from "@/lib/store";
+import { attempt, go, launchFor, runningFor, set, useApp } from "@/lib/store";
 import type { Display, Hardware, Look } from "@/lib/types";
 import { Button, Head, Note, Setting, Slider, Switch, Tag } from "@/ui";
 import { useSize } from "@/ui/charts";
@@ -56,9 +56,9 @@ function DisplayRow({ d }: { d: Display }) {
     <div className="setting">
       <Monitor aria-hidden style={{ width: 18, color: "var(--text-3)" }} />
       <div className="what">
-        <h3 className="num">{d.width}×{d.height}, {d.refresh_hz} Hz</h3>
+        <h3 className="num">{d.name && `${d.name}, `}{d.width}×{d.height}, {d.refresh_hz} Hz</h3>
         <p className="num">{d.hdr_active
-          ? `Reports up to ${Math.round(d.max_luminance_nits)} nits on a small area and ${Math.round(d.max_full_frame_nits)} on the whole screen, ${d.bits_per_color} bits per colour`
+          ? `Reports up to ${Math.round(d.max_luminance_nits)} nits on a small area and ${Math.round(d.max_full_frame_nits)} on the whole screen${d.sdr_white_nits ? `. Windows shows ordinary white at ${Math.round(d.sdr_white_nits)} nits` : ""}`
           : `Shows ordinary colour, ${d.bits_per_color} bits per colour`}</p>
       </div>
       {d.hdr_active ? <Tag tone="good">HDR is on</Tag> : <Tag>HDR is off in Windows</Tag>}
@@ -81,7 +81,12 @@ export function Hdr() {
     setBusy(false);
   };
   const lit = hardware?.displays.filter((d) => d.hdr_active) ?? [];
-  const reach = Math.round(lit[0]?.max_luminance_nits ?? 0);
+  // The screen this build opens on, when one is chosen and has HDR on.
+  const wanted = useApp((s) => (build ? launchFor(s.config, build.id).screen?.id : undefined));
+  const screen = lit.find((d) => d.id === wanted) ?? lit[0];
+  const reach = Math.round(screen?.max_luminance_nits ?? 0);
+  const white = screen?.sdr_white_nits ? Math.round(Math.min(500, Math.max(80, screen.sdr_white_nits))) : null;
+  const peak = reach >= 400 ? Math.min(4000, Math.round(reach / 10) * 10) : null;
   const options = detail?.settings.options.filter((o) => /\bhdr|paper.?white|\bnits/i.test(`${o.key.replace(/_/g, " ")} ${o.label}`)) ?? [];
   const status = running?.status;
   const hdrOut = status?.color === "hdr10" || status?.color === "scrgb";
@@ -134,12 +139,17 @@ export function Hdr() {
             {slider("hdr_peak", "Peak (nits)", "The brightest light to send. Match it to what your display can reach.", 400, 4000, 10)}
             {slider("hdr_rolloff", "Roll-off", "Where bright light starts to be eased in, as a share of the peak. Lower keeps more detail in very bright areas.", 0, 1, 0.01)}
             {slider("hdr_black", "Black", "Pulls raised, greyish blacks down to true black.", 0, 1, 0.01)}
-            {reach > 0 && <div style={{ marginTop: 10 }}><Button small blocked={!look.hdr_custom ? "Turn on your own levels first" : reach < 400 && "Your display reaches less than 400 nits, the lowest peak supported"} onClick={() => l.apply({ hdr_peak: Math.min(4000, Math.round(reach / 10) * 10) })}>Match peak to your display</Button></div>}
+            {screen && (
+              <div className="stack" style={{ marginTop: 10, gap: 6 }}>
+                <div><Button small blocked={!look.hdr_custom ? "Turn on your own levels first" : !peak && !white && "Windows gives no levels that can be used here"} onClick={() => l.apply({ ...(peak && { hdr_peak: peak }), ...(white && { hdr_paper_white: white }) })}>Use Windows' values</Button></div>
+                <p className="dim small">{[white && `White ${white} nits, from Windows' SDR brightness slider`, peak ? `peak ${peak} nits, from ${screen.name || "the display"}` : "peak unchanged, because this display reaches less than 400 nits"].filter(Boolean).join("; ")}.{peak && " Some displays report a wrong peak. Windows' HDR Calibration app corrects it."}</p>
+              </div>
+            )}
           </section>
           <section className="section">
             <h2>Setting it by eye</h2>
             <ol className="stack muted" style={{ gap: 6, listStyle: "decimal", paddingLeft: 18, marginTop: 6 }}>
-              <li>Match the peak to your display.</li>
+              <li>Start from Windows' values.</li>
               <li>In daylight, raise white until clouds look bright but not glaring.</li>
               <li>Look at the sun. If it is a flat disc, lower the roll-off.</li>
               <li>At night, raise black only if dark areas look grey.</li>

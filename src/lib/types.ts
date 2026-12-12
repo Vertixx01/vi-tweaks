@@ -33,6 +33,7 @@ export interface LaunchOptions {
   skip_intro: boolean;
   stream_budget_mb: number | null;
   borderless: boolean;
+  screen: { id: string; name: string } | null;
   use_hook: boolean;
 }
 export interface BuildOverride {
@@ -112,6 +113,11 @@ export interface Gpu {
 }
 export interface Display {
   device_name: string;
+  /** Windows' lasting ID and the name on the box. Both can be empty. */
+  id: string;
+  name: string;
+  /** How bright Windows shows ordinary white. Only meaningful with HDR on. */
+  sdr_white_nits: number | null;
   width: number;
   height: number;
   refresh_hz: number;
@@ -212,6 +218,8 @@ export interface Crash { unix: number | null; title: string; advice: string; lin
 export interface ControlAction { id: string; label: string; group: string; about: string; default: string | null; single: boolean; keys: string[] | null }
 export interface ControlOption { id: string; label: string; about: string; values: [string, string][]; range: [number, number] | null; default: string | null; value: string | null }
 export interface Controls { file: string; exists: boolean; actions: ControlAction[]; options: ControlOption[]; accepted: string[]; has_sets: boolean; blocked: string | null }
+export interface Update { build_id: string; project: string; based_on: boolean; tag: string; published_at: string | null; url: string; newer: boolean | null }
+export interface Updates { checked_at: number | null; builds: Update[]; problem: string | null }
 export interface SettingChange { section: string | null; key: string; value: string }
 
 export interface PlanFile {

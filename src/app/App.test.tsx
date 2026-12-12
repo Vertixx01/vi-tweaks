@@ -6,7 +6,7 @@ import { PAGES } from "@/app/pages";
 import { reply } from "@/dev/test-setup";
 import { startBlocked } from "@/lib/actions";
 import { call } from "@/lib/api";
-import { begin, get, go, set } from "@/lib/store";
+import { begin, get, go, launchFor, set } from "@/lib/store";
 import type { Live } from "@/lib/types";
 
 vi.mock("@/lib/scene", () => ({ testScene: () => Object.assign(document.createElement("canvas"), { width: 160, height: 90 }) }));
@@ -124,6 +124,32 @@ describe("controls", () => {
     await userEvent.type(box, "9");
     await userEvent.click(screen.getByRole("button", { name: "Save 1 change" }));
     expect(calls("plan_controls")).toHaveLength(0);
+  });
+});
+
+describe("newer versions", () => {
+  it("are pointed out only on the build that has one, and only link to it", async () => {
+    await open("builds");
+    expect(await screen.findByText("Sample project v9.9.9")).toBeTruthy();
+    expect(screen.getAllByText(/newer version out/)).toHaveLength(1);
+    expect(screen.getByRole("button", { name: "Open its page" })).toBeTruthy();
+    act(() => set({ config: { ...get().config, active_build_id: "sample-b" } }));
+    expect(screen.queryByText("Open its page")).toBeNull();
+  });
+});
+
+describe("screens", () => {
+  it("keeps naming a chosen screen that is no longer connected", async () => {
+    set({ config: { ...get().config, launch: { "sample-a": { ...launchFor(get().config, "sample-a"), screen: { id: "gone", name: "Old screen" } } } } });
+    await open("builds");
+    await userEvent.click(await screen.findByRole("radio", { name: "Starting" }));
+    expect((await screen.findByRole("combobox", { name: "Screen to open on" })).textContent).toBe("Old screen (not connected)");
+  });
+  it("fills in both HDR levels from Windows", async () => {
+    set({ config: { ...get().config, looks: { "sample-a": { ...get().neutral, hdr_custom: true } } } });
+    await open("hdr");
+    await userEvent.click(await screen.findByRole("button", { name: "Use Windows' values" }));
+    await waitFor(() => expect(calls("save_look")).toMatchObject([{ buildId: "sample-a", look: { hdr_peak: 620, hdr_paper_white: 240 } }]));
   });
 });
 

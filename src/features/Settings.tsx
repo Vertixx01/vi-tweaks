@@ -65,7 +65,7 @@ export function Settings() {
         </section>
         <section className="section">
           <h2>Going online</h2>
-          <Setting title="Let VI Tweaks go online" about="Only contacts PortWatch for community data, and GitHub, NVIDIA, AMD or Intel when you ask for a download. Nothing about you or your PC is sent.">
+          <Setting title="Let VI Tweaks go online" about="Contacts PortWatch for community data, GitHub once a day to see which builds have a newer version, and GitHub, NVIDIA, AMD or Intel when you ask for a download. Nothing about you or your PC is sent.">
             <Switch label="Let VI Tweaks go online" on={config.online} change={(online) => void editConfig((c) => ({ ...c, online }))} />
           </Setting>
         </section>

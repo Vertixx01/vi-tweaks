@@ -13,6 +13,7 @@ pub mod sensors;
 pub mod sourced;
 pub mod transaction;
 pub mod visual;
+pub mod screens;
 pub mod window_manager;
 
 pub use config::{
@@ -27,4 +28,5 @@ pub use registry::{registry, Family, LaunchStyle};
 pub use sensors::{SensorSnapshot, SystemSensorSampler};
 pub use sourced::{Origin, Sourced};
 pub use visual::{VisualPreset, VisualSettings};
-pub use window_manager::{apply_borderless, find_game_windows, request_close, restore_bordered, GameWindowInfo, WindowMode};
+pub use screens::{screens, Screen, ScreenChoice};
+pub use window_manager::{apply_borderless, find_screen, place_on, find_game_windows, request_close, restore_bordered, GameWindowInfo, WindowMode};

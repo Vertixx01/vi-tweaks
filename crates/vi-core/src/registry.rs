@@ -27,6 +27,9 @@ pub struct Family {
     /// PortWatch entry this family is reported under, when there is one.
     pub portwatch: Option<String>,
     pub repo: Option<String>,
+    /// The family this one was forked from, when newer releases are to be looked for there.
+    #[serde(default)]
+    pub based_on: Option<String>,
     pub exes: Vec<String>,
     /// Text found only inside this family's executable.
     pub markers: Vec<String>,

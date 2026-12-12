@@ -1,4 +1,4 @@
-use crate::hardware::DisplayInfo;
+use crate::screens::{fit, screens, Screen};
 use anyhow::Result;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
@@ -7,6 +7,7 @@ use windows::Win32::Foundation::{BOOL, HWND, LPARAM, RECT};
 use windows::Win32::Graphics::Dwm::{
     DwmSetWindowAttribute, DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_DEFAULT, DWMWCP_DONOTROUND,
 };
+use windows::Win32::Graphics::Gdi::{GetMonitorInfoW, MonitorFromWindow, MONITORINFO, MONITOR_DEFAULTTONEAREST};
 use windows::Win32::UI::WindowsAndMessaging::{
     EnumWindows, GetWindowLongPtrW, GetWindowPlacement, GetWindowRect, GetWindowTextW,
     GetWindowThreadProcessId, IsWindowVisible, SetWindowLongPtrW, SetWindowPlacement, SetWindowPos,
@@ -123,7 +124,8 @@ pub fn find_game_windows(pids: &[u32]) -> Vec<GameWindowInfo> {
 }
 
 /// Converts a bordered window (with X, minimize, maximize, titlebar) into true borderless fullscreen.
-pub fn apply_borderless(hwnd_raw: isize, target_display: Option<&DisplayInfo>) -> Result<()> {
+/// Fills the screen asked for, or else the one the window is mostly on.
+pub fn apply_borderless(hwnd_raw: isize, screen: Option<&Screen>) -> Result<()> {
     let hwnd = HWND(hwnd_raw as *mut _);
     unsafe {
         let style = GetWindowLongPtrW(hwnd, GWL_STYLE);
@@ -155,11 +157,16 @@ pub fn apply_borderless(hwnd_raw: isize, target_display: Option<&DisplayInfo>) -
             std::mem::size_of_val(&corner) as u32,
         );
 
-        let (x, y, w, h) = if let Some(d) = target_display {
-            (d.left, d.top, d.width, d.height)
+        let (x, y, w, h) = if let Some(s) = screen {
+            fit(s, (0, 0), true)
         } else {
+            let mut info = MONITORINFO { cbSize: std::mem::size_of::<MONITORINFO>() as u32, ..Default::default() };
             let mut r = RECT::default();
-            let _ = GetWindowRect(hwnd, &mut r);
+            if GetMonitorInfoW(MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST), &mut info).as_bool() {
+                r = info.rcMonitor;
+            } else {
+                let _ = GetWindowRect(hwnd, &mut r);
+            }
             (r.left, r.top, r.right - r.left, r.bottom - r.top)
         };
 
@@ -174,6 +181,19 @@ pub fn apply_borderless(hwnd_raw: isize, target_display: Option<&DisplayInfo>) -
         )?;
     }
     Ok(())
+}
+
+/// Moves a window to a screen. One that already has no border fills it; one with a border is centred.
+pub fn place_on(w: &GameWindowInfo, s: &Screen) -> Result<()> {
+    let (x, y, width, height) = fit(s, (w.width, w.height), w.mode == WindowMode::Borderless);
+    // SAFETY: Windows checks the handle itself and reports one that is gone.
+    unsafe { SetWindowPos(HWND(w.hwnd as *mut _), HWND_TOP, x, y, width, height, SWP_NOOWNERZORDER | SWP_NOACTIVATE)? };
+    Ok(())
+}
+
+/// The connected screen with this ID.
+pub fn find_screen(id: &str) -> Option<Screen> {
+    screens().into_iter().find(|s| s.id == id)
 }
 
 /// Restores a previously converted window back to its original bordered style & position.
@@ -225,6 +245,31 @@ pub fn request_close(pid: u32) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Run by hand with `VITWEAKS_TEST_PID` set to a program with an ordinary window.
+    #[test]
+    #[ignore = "needs a window to move"]
+    fn a_real_window_moves_fills_and_comes_back() {
+        let pid: u32 = std::env::var("VITWEAKS_TEST_PID").unwrap().parse().unwrap();
+        // As the app itself runs. Without this Windows hands out scaled sizes that do not match the screens.
+        unsafe { windows::Win32::UI::HiDpi::SetProcessDpiAwarenessContext(windows::Win32::UI::HiDpi::DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2).unwrap() };
+        let find = || find_game_windows(&[pid]).pop().unwrap();
+        let all = screens();
+        let start = find();
+        for s in &all {
+            place_on(&find(), s).unwrap();
+            let w = find();
+            assert!(w.left >= s.left && w.top >= s.top && w.left + w.width <= s.left + s.width, "{w:?} on {s:?}");
+            apply_borderless(w.hwnd, Some(s)).unwrap();
+            let w = find();
+            assert_eq!((w.left, w.top, w.width, w.height), (s.left, s.top, s.width, s.height));
+            restore_bordered(w.hwnd).unwrap();
+        }
+        apply_borderless(start.hwnd, None).unwrap();
+        let w = find();
+        assert!(all.iter().any(|s| (w.left, w.top, w.width, w.height) == (s.left, s.top, s.width, s.height)), "{w:?} on {all:?}");
+        println!("{} screens: {all:?}", all.len());
+    }
 
     #[test]
     fn no_processes_means_no_windows() {

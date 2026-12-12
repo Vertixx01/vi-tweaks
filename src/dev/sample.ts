@@ -68,8 +68,8 @@ const hardware: Hardware = {
   gpus: [{ name: "Sample GPU 8 GB", vendor: "Nvidia", dedicated_vram_mb: 8192, driver_version: "000.00", supports_dx12_2: true, supports_mesh_shaders: true, supports_dxr_1_1: true }],
   primary_gpu_index: 0, system_ram_mb: 32768, logical_cores: 16, cpu_name: "Sample CPU", windows_version: "Windows 11", os_build: "26100",
   displays: [
-    { device_name: "1", width: 2560, height: 1440, refresh_hz: 165, hdr_active: true, color_space_label: "HDR10", min_luminance_nits: 0.05, max_luminance_nits: 620, max_full_frame_nits: 400, bits_per_color: 10 },
-    { device_name: "2", width: 1920, height: 1080, refresh_hz: 60, hdr_active: false, color_space_label: "SDR", min_luminance_nits: 0.5, max_luminance_nits: 270, max_full_frame_nits: 270, bits_per_color: 8 },
+    { device_name: "1", id: "screen-1", name: "Sample HDR screen", sdr_white_nits: 240, width: 2560, height: 1440, refresh_hz: 165, hdr_active: true, color_space_label: "HDR10", min_luminance_nits: 0.05, max_luminance_nits: 620, max_full_frame_nits: 400, bits_per_color: 10 },
+    { device_name: "2", id: "screen-2", name: "", sdr_white_nits: 80, width: 1920, height: 1080, refresh_hz: 60, hdr_active: false, color_space_label: "SDR", min_luminance_nits: 0.5, max_luminance_nits: 270, max_full_frame_nits: 270, bits_per_color: 8 },
   ],
 };
 
@@ -200,6 +200,7 @@ const answers: Record<string, (a: any) => unknown> = {
     ],
     options: [{ id: "Sensitivity", label: "Sample speed", about: "", values: [], range: [0.005, 5], default: "0.1", value: "0.1" }, { id: "InvertY", label: "Sample invert", about: "", values: [["1", "On"], ["0", "Off"]], range: null, default: "0", value: "0" }],
   }), plan_controls: () => plan("Sample keys"),
+  updates: () => ({ checked_at: 1, problem: null, builds: [{ build_id: "sample-a", project: "Sample project", based_on: true, tag: "v9.9.9", published_at: days(1), url: "https://example.com", newer: true }, { build_id: "sample-b", project: "Sample B", based_on: false, tag: "v0.0.1", published_at: null, url: "https://example.com", newer: false }] }),
   saves: () => saves, plan_saves: () => ({ plan: plan("Use sample saves"), warnings: ["Sample warning."] }), pick_saves: () => null, export_saves: () => true, back_up_saves: () => null, delete_save_backup: () => null,
   launch: (a) => { running = { pid: 4242, since: Date.now(), id: a.buildId }; return { pid: 4242, notes: [] }; }, stop: () => { running = null; recording = null; },
   build_output: () => sampleOutput, log_report: () => ({ file: "sample.log", replaced: 0, refused: [], problems: [{ title: "Sample problem", advice: "Sample advice.", line: "sample log line", count: 3 }], partial: false }),

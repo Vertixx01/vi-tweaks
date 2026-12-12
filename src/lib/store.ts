@@ -2,7 +2,7 @@ import { useSyncExternalStore } from "react";
 import { call, on } from "./api";
 import { exitText } from "./log";
 import type {
-  Build, Community, Config, Hardware, JobEvent, LaunchOptions, Live, Look, Plan, Report, RunningBuild, Sensors, Start,
+  Build, Community, Config, Hardware, JobEvent, LaunchOptions, Live, Look, Plan, Report, RunningBuild, Sensors, Start, Updates,
 } from "./types";
 
 export type Page =
@@ -34,6 +34,7 @@ interface State {
   trace: number[];
   scanning: boolean;
   community: Community | null;
+  updates: Updates | null;
   communityBusy: boolean;
   jobs: Record<string, JobEvent>;
   toasts: Toast[];
@@ -51,7 +52,7 @@ interface State {
 
 let state = {
   ready: false, failed: null, version: "", page: "overview", families: [], hardware: null, sensors: null,
-  live: { running: [], recording: null }, trace: [], scanning: false, community: null, communityBusy: false, jobs: {}, toasts: [],
+  live: { running: [], recording: null }, trace: [], scanning: false, community: null, updates: null, communityBusy: false, jobs: {}, toasts: [],
   log: [], unread: 0, find: "", showOutput: false, lastRecording: null, ask: null, plan: null, report: { games: [], builds: [], scanned_roots: [], missing_roots: [] },
 } as unknown as State;
 
@@ -106,7 +107,7 @@ export const activeBuild = (s: State): Build | null => s.report.builds.find((b) 
 export const useBuild = () => useApp(activeBuild);
 export const runningFor = (s: State, id?: string | null): RunningBuild | null => s.live.running.find((r) => r.build_id === id) ?? null;
 export const launchFor = (c: Config, id: string): LaunchOptions =>
-  c.launch[id] ?? { console: "series-x", skip_intro: true, stream_budget_mb: null, borderless: false, use_hook: false };
+  c.launch[id] ?? { console: "series-x", skip_intro: true, stream_budget_mb: null, borderless: false, screen: null, use_hook: false };
 export const lookFor = (c: Config, id?: string | null): Look => (id && c.looks[id]) || c.default_look;
 
 let saving: Promise<unknown> = Promise.resolve();
@@ -140,6 +141,17 @@ export async function loadCommunity(refresh: boolean) {
   set({ community: community ?? state.community, communityBusy: false });
 }
 
+/** Looks for newer releases of the builds here. Without `refresh` it asks GitHub at most once a day. */
+export async function checkUpdates(refresh: boolean) {
+  const updates = await call<Updates>("updates", { refresh }).catch((e) => { if (refresh) toast("bad", "Newer versions could not be checked", String(e)); return null; });
+  if (!updates) return;
+  set({ updates });
+  if (!refresh) return;
+  const n = updates.builds.filter((u) => u.newer).length;
+  if (updates.problem) toast("bad", "Not every project could be checked", updates.problem);
+  else toast("info", n ? `${n === 1 ? "1 build has" : `${n} builds have`} a newer version` : "No newer versions found", "VI Tweaks never downloads one for you.");
+}
+
 export async function begin() {
   try {
     const s = await call<Start>("start");
@@ -164,6 +176,7 @@ export async function begin() {
       });
     } else toast("info", `${e.build_name} closed`);
   });
+  void on<{ title: string; body: string }>("notice", (e) => toast("info", e.title, e.body));
   void on<{ id: number | null; error: string | null }>("recording-saved", (e) => {
     if (e.error) toast("bad", "The recording was not saved", e.error);
     else if (e.id) { set({ lastRecording: e.id }); toast("good", "Recording saved", undefined, { label: "Show", run: () => go("performance") }); }
@@ -171,6 +184,7 @@ export async function begin() {
   });
   void attempt("Your hardware could not be read", () => call<Hardware>("hardware", { refresh: false })).then((h) => h && set({ hardware: h }));
   if (!state.report.builds.length) void scan();
+  void checkUpdates(false);
   await loadCommunity(false);
   const checked = state.community?.builds?.checked_at;
   const stale = !checked || Date.now() - Date.parse(checked) > 6 * 3600_000;

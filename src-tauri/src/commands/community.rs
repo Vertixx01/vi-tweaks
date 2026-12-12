@@ -1,8 +1,7 @@
 use super::AppHandle;
-use crate::state::{blocking, words, AppState, Lock};
-use tauri::{Manager, State};
+use crate::state::{blocking, AppState, Lock};
+use tauri::Manager;
 use vi_core::app_data_root;
-use vi_data::github::{latest_release, Release};
 use vi_data::portwatch::PortWatch;
 use vi_data::store::Store;
 use vi_data::Community;
@@ -32,10 +31,3 @@ pub async fn community(app: AppHandle, refresh: bool) -> Result<Community, Strin
     .await
 }
 
-#[tauri::command]
-pub async fn latest(state: State<'_, AppState>, repo: String) -> Result<Release, String> {
-    if !state.config.get().online {
-        return Err("Going online is turned off in Settings.".into());
-    }
-    latest_release(&state.client.clone(), &repo).await.map_err(words)
-}

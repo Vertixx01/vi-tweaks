@@ -4,8 +4,8 @@ import { chooseBuild } from "@/app/frame";
 import { consoles, copy, startBlocked, startBuild } from "@/lib/actions";
 import { call, openUrl, reveal } from "@/lib/api";
 import { ago, sentence } from "@/lib/format";
-import { attempt, editConfig, go, launchFor, review, runningFor, scan, set, toast, useApp, useBuild } from "@/lib/store";
-import type { Build, BuildDetail, Crash, LogReport, Option, Plan, Report, Start } from "@/lib/types";
+import { attempt, checkUpdates, editConfig, go, launchFor, review, runningFor, scan, set, toast, useApp, useBuild } from "@/lib/store";
+import type { Build, BuildDetail, Crash, Display, LogReport, Option, Plan, Report, Start } from "@/lib/types";
 import { Button, Empty, Head, IconButton, Loading, Menu, Note, RightClick, SearchBox, Segments, Select, Setting, Switch, Tag } from "@/ui";
 import { OutputLog } from "@/ui/log";
 import { Controls } from "./Controls";
@@ -17,6 +17,7 @@ const sureness: Record<Build["confidence"], { tone: "good" | "warn" | "info"; te
   medium: { tone: "info", text: "Probably right", tip: "The signs point to this build, but not all of them agree." },
   low: { tone: "warn", text: "Unsure", tip: "Too few signs to be sure. Check Identity and correct it if needed." },
 };
+const screenName = (d: Display) => `${d.name || "Screen"}, ${d.width}×${d.height}`;
 /** Select needs a value, and an empty one is not allowed. */
 const NONE = "(none)";
 function Options({ build, detail, reload }: { build: Build; detail: BuildDetail; reload: () => void }) {
@@ -69,6 +70,9 @@ function Starting({ build, detail }: { build: Build; detail: BuildDetail }) {
   const config = useApp((s) => s.config);
   const options = launchFor(config, build.id);
   const change = (patch: Partial<typeof options>) => void editConfig((c) => ({ ...c, launch: { ...c.launch, [build.id]: { ...launchFor(c, build.id), ...patch } } }));
+  const displays = useApp((s) => s.hardware?.displays)?.filter((d) => d.id) ?? [];
+  const screens = [{ value: NONE, label: "Where the build puts it" }, ...displays.map((d) => ({ value: d.id, label: screenName(d) }))];
+  if (options.screen && !displays.some((d) => d.id === options.screen!.id)) screens.push({ value: options.screen.id, label: `${options.screen.name || "Another screen"} (not connected)` });
   const budget = String(options.stream_budget_mb ?? "game");
   const larp = build.launch === "larp";
   const line = detail.command && [detail.command.exe, ...detail.command.args].map((a) => (/\s/.test(a) ? `"${a}"` : a)).join(" ");
@@ -79,6 +83,9 @@ function Starting({ build, detail }: { build: Build; detail: BuildDetail }) {
       </Setting>
       <Setting title="Fill the screen without a border" about="Applied once the game window appears. Switching to other windows stays quick.">
         <Switch label="Fill the screen without a border" on={options.borderless} change={(borderless) => change({ borderless })} />
+      </Setting>
+      <Setting title="Screen to open on" about="Moves the window there once it appears. If that screen is not connected, the window stays where it opened.">
+        <Select label="Screen to open on" value={options.screen?.id ?? NONE} choices={screens} change={(id) => { const d = displays.find((x) => x.id === id); change({ screen: d ? { id, name: d.name || screenName(d) } : id === NONE ? null : options.screen }); }} />
       </Setting>
       {larp && <Setting title="Skip the intro" about="Goes straight to the menu on builds that support it."><Switch label="Skip the intro" on={options.skip_intro} change={(skip_intro) => change({ skip_intro })} /></Setting>}
       {larp && (
@@ -170,6 +177,20 @@ function Leftovers({ build }: { build: Build }) {
   );
 }
 
+/** Says a newer release exists and links to it. Getting it is up to the user. */
+function NewVersion({ build }: { build: Build }) {
+  const u = useApp((s) => s.updates?.builds.find((x) => x.build_id === build.id));
+  if (!u?.newer) return null;
+  return (
+    <div style={{ padding: "12px 24px 0" }}><Note>
+      <div className="row between">
+        <span><b>{u.project} {u.tag}</b> is out{u.published_at && `, released ${ago(u.published_at)}`}. {u.based_on ? `Your build is based on ${build.version}.` : `You have ${build.version}.`}</span>
+        <Button small onClick={() => void openUrl(u.url)}>Open its page</Button>
+      </div>
+    </Note></div>
+  );
+}
+
 function Crashes({ list, buildId }: { list: Crash[]; buildId: string }) {
   const entry = (c: Crash) => (
     <div className="stack" style={{ gap: 4 }}>
@@ -231,6 +252,7 @@ export function Builds() {
   const running = useApp((s) => s.live.running);
   const launch = useApp((s) => s.config.launch);
   const build = useBuild();
+  const updates = useApp((s) => s.updates);
   const asked = useApp((s) => s.showOutput);
   const [tab, setTab] = useState<Tab>(asked ? "output" : "options");
   useEffect(() => { if (asked) { setTab("output"); set({ showOutput: false }); } }, [asked]);
@@ -266,7 +288,7 @@ export function Builds() {
               <button className="list-row" style={{ paddingLeft: 18, paddingRight: 14 }} aria-pressed={b.id === build?.id} onClick={() => chooseBuild(b.id)}>
                 <div className="grow">
                   <div className="row between"><b className="clip">{b.name}</b>{running.some((r) => r.build_id === b.id) && <Tag tone="good">Running</Tag>}</div>
-                  <div className="dim small clip">{[b.version, b.confidence === "low" && "unsure"].filter(Boolean).join(", ") || "Version not stated"}</div>
+                  <div className="dim small clip">{[b.version, updates?.builds.some((u) => u.build_id === b.id && u.newer) && "newer version out", b.confidence === "low" && "unsure"].filter(Boolean).join(", ") || "Version not stated"}</div>
                 </div>
               </button>
             </RightClick>
@@ -283,9 +305,11 @@ export function Builds() {
               <Menu items={[
                 { label: "Show in Explorer", icon: FolderOpen, run: () => void attempt("Explorer could not open it", () => reveal("build", build.id)) },
                 { label: "Copy path", icon: Copy, run: () => void copy(build.exe_path) },
+                { label: "Check for newer versions", icon: RefreshCw, run: () => void checkUpdates(true) },
                 !!build.repo && { label: "Open the project page", run: () => void openUrl(`https://github.com/${build.repo}`) },
               ]}><Button kind="quiet" icon={Ellipsis} aria-label="More" /></Menu>
             </div>
+            <NewVersion build={build} />
             {startBlocked(build) && !running.length && <div style={{ padding: "12px 24px 0" }}><Note tone="warn">{startBlocked(build)}.</Note></div>}
             {error ? <Empty title="This build's options could not be read" actions={<Button onClick={load}>Try again</Button>}>{error}</Empty> : !detail ? <Loading>Reading the build</Loading> :
               tab === "options" ? <Options key={build.id} build={build} detail={detail} reload={load} /> : tab === "controls" ? <Controls key={build.id} build={build} /> : tab === "starting" ? <Starting build={build} detail={detail} /> :

@@ -7,7 +7,7 @@ use std::path::PathBuf;
 use std::time::{Duration, Instant};
 use tauri::{AppHandle, Emitter, Manager};
 use vi_core::process::pids_running;
-use vi_core::{apply_borderless, find_game_windows, SensorSnapshot, SystemSensorSampler, VisualSettings, WindowMode};
+use vi_core::{apply_borderless, find_game_windows, find_screen, place_on, ScreenChoice, SensorSnapshot, SystemSensorSampler, VisualSettings, WindowMode};
 use vi_perf::{Conditions, Frame, PresentMon, RecordingInfo, SensorSample, Summary};
 use vi_tweaks_link::{Config, Link, Status};
 
@@ -22,7 +22,20 @@ pub struct Running {
     /// About the last two seconds.
     pub recent: VecDeque<Frame>,
     pub log: Option<PathBuf>,
-    pub want_borderless: bool,
+    /// What to do with its window once it appears.
+    pub window: Option<WindowWish>,
+}
+
+#[derive(Clone)]
+pub struct WindowWish {
+    pub borderless: bool,
+    pub screen: Option<ScreenChoice>,
+}
+
+impl WindowWish {
+    pub fn of(o: &vi_core::LaunchOptions) -> Option<Self> {
+        (o.borderless || o.screen.is_some()).then(|| Self { borderless: o.borderless, screen: o.screen.clone() })
+    }
 }
 
 pub struct Recorder {
@@ -203,7 +216,7 @@ fn track_processes(app: &AppHandle, state: &AppState) {
                 changed = true;
                 Running {
                     build_id: b.id.clone(), build_name: b.name.clone(), since: Instant::now(), child: None, link: None, cursor: 0,
-                    recent: VecDeque::new(), log: None, want_borderless: false,
+                    recent: VecDeque::new(), log: None, window: None,
                 }
             });
         }
@@ -278,10 +291,18 @@ fn step(app: &AppHandle, state: &AppState, sampler: &mut SystemSensorSampler, ti
             missed = link.drain_frames(&mut r.cursor, &mut fresh);
         }
         let windows = find_game_windows(&[*pid]);
-        if r.want_borderless {
-            if let Some(w) = windows.iter().max_by_key(|w| w.width * w.height).filter(|w| w.width > 200) {
-                if w.mode == WindowMode::Borderless || apply_borderless(w.hwnd, None).is_ok() {
-                    r.want_borderless = false;
+        if let (Some(wish), Some(w)) = (r.window.clone(), windows.iter().max_by_key(|w| w.width * w.height).filter(|w| w.width > 200)) {
+            let screen = wish.screen.as_ref().and_then(|s| find_screen(&s.id));
+            let done = match &screen {
+                _ if wish.borderless && w.mode == WindowMode::Bordered => apply_borderless(w.hwnd, screen.as_ref()),
+                Some(s) => place_on(w, s),
+                None => Ok(()),
+            };
+            if done.is_ok() {
+                r.window = None;
+                if let (None, Some(missing)) = (&screen, &wish.screen) {
+                    let name = if missing.name.is_empty() { "The screen you chose" } else { &missing.name };
+                    let _ = app.emit("notice", serde_json::json!({ "title": format!("{name} is not connected"), "body": format!("{} stays on the screen it opened on.", r.build_name) }));
                 }
             }
         }

@@ -31,13 +31,15 @@ pub struct LaunchOptions {
     pub stream_budget_mb: Option<u32>,
     /// Make the window borderless and fill the screen once it appears.
     pub borderless: bool,
+    /// The screen to move the window to once it appears. None leaves it where the build puts it.
+    pub screen: Option<crate::ScreenChoice>,
     /// Load the VI Tweaks hook, on builds that accept one.
     pub use_hook: bool,
 }
 
 impl Default for LaunchOptions {
     fn default() -> Self {
-        Self { console: "series-x".into(), skip_intro: true, stream_budget_mb: None, borderless: false, use_hook: false }
+        Self { console: "series-x".into(), skip_intro: true, stream_budget_mb: None, borderless: false, screen: None, use_hook: false }
     }
 }
 
@@ -181,6 +183,7 @@ fn migrate_v1(v: &serde_json::Value) -> AppConfig {
             skip_intro: profile.get("skip_intro").and_then(|x| x.as_bool()).unwrap_or(d.skip_intro),
             stream_budget_mb: profile.get("stream_budget_mb").and_then(|x| x.as_u64()).map(|x| x as u32),
             borderless: profile.get("borderless").and_then(|x| x.as_bool()).unwrap_or(d.borderless),
+            screen: None,
             use_hook: false,
         });
         cfg.legacy_profiles = v.get("build_profiles").cloned();

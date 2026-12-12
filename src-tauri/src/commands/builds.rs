@@ -234,7 +234,7 @@ pub async fn launch(app: AppHandle, build_id: String) -> Result<Launched, String
         let pid = child.id();
         s.running.get().insert(pid, Running {
             build_id: b.id, build_name: b.name, since: Instant::now(), child: Some(child), link: Some(link), cursor: 0, recent: VecDeque::new(),
-            log: Some(log), want_borderless: options.borderless,
+            log: Some(log), window: crate::live::WindowWish::of(&options),
         });
         push_looks(s);
         Ok(Launched { pid, notes: plan.notes.into_iter().chain(warning).collect() })

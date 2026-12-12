@@ -65,6 +65,13 @@ pub struct GpuInfo {
 pub struct DisplayInfo {
     pub index: u32,
     pub device_name: String,
+    /// The ID and name from [`crate::screens`]. Empty when Windows does not say.
+    #[serde(default)]
+    pub id: String,
+    #[serde(default)]
+    pub name: String,
+    #[serde(default)]
+    pub sdr_white_nits: Option<f32>,
     pub left: i32,
     pub top: i32,
     pub width: i32,
@@ -106,7 +113,7 @@ pub struct HardwareReport {
     pub os_build: String,
 }
 
-fn utf16_to_string(buf: &[u16]) -> String {
+pub(crate) fn utf16_to_string(buf: &[u16]) -> String {
     let end = buf.iter().position(|&c| c == 0).unwrap_or(buf.len());
     String::from_utf16_lossy(&buf[..end]).trim().to_string()
 }
@@ -321,6 +328,7 @@ pub fn probe_hardware() -> Result<HardwareReport> {
     let mut gpus: Vec<GpuInfo> = Vec::new();
     let mut seen_keys: Vec<(u32, u32, String)> = Vec::new();
     let mut displays = Vec::new();
+    let known = crate::screens::screens();
 
     unsafe {
         let factory: IDXGIFactory6 = CreateDXGIFactory1()?;
@@ -387,8 +395,12 @@ pub fn probe_hardware() -> Result<HardwareReport> {
                         let disp_idx = displays.len() as u32;
                         let (cs_label, hdr_active, scrgb_active) =
                             color_space_description(od.ColorSpace);
+                        let screen = known.iter().find(|s| s.gdi == dev_name);
                         displays.push(DisplayInfo {
                             index: disp_idx,
+                            id: screen.map(|s| s.id.clone()).unwrap_or_default(),
+                            name: screen.map(|s| s.name.clone()).unwrap_or_default(),
+                            sdr_white_nits: screen.and_then(|s| s.sdr_white_nits),
                             device_name: dev_name,
                             left: od.DesktopCoordinates.left,
                             top: od.DesktopCoordinates.top,

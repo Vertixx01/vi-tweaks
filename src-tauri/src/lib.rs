@@ -4,7 +4,7 @@ mod snap;
 mod state;
 mod window;
 
-use commands::{app, builds, cache, community, libraries, looks, perf, saves};
+use commands::{app, builds, cache, community, libraries, looks, perf, saves, updates};
 use state::AppState;
 use tauri::Manager;
 
@@ -53,7 +53,7 @@ pub fn run() {
             builds::cancel_job, builds::shader_heap, builds::raise_shader_heap, builds::crashes, builds::controls, builds::plan_controls, builds::plan_cleanup, builds::compile_shaders, builds::plan_shaders,
             cache::cache_info, cache::cache_clear, cache::cache_restore, cache::cache_delete_backup, cache::cache_export,
             cache::cache_import_pick, cache::cache_import, cache::driver_caches,
-            community::community, community::latest,
+            community::community, updates::updates,
             libraries::libraries, libraries::download_library, libraries::plan_library, libraries::plan_own_library,
             looks::try_look, looks::save_look, looks::export_preset, looks::import_preset, looks::pick_image,
             perf::record_start, perf::record_stop, perf::install_presentmon, perf::recordings, perf::recording, perf::rename_recording,
