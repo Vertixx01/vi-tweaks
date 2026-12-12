@@ -1,0 +1,9 @@
+[package]
+name = "vi-tweaks-link"
+version = "2.0.0"
+edition = "2021"
+license = "GPL-3.0-or-later"
+description = "Shared memory between the VI Tweaks app and a running build: live picture settings in, frame timings out."
+
+# No dependencies on purpose: the app and the build are separate workspaces that must agree byte for byte.
+[dependencies]

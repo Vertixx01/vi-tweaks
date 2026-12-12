@@ -1,3 +1,7 @@
+//! Live readings. NVIDIA cards are read through NVML, every other card through Windows performance counters.
+use crate::hardware::{GpuInfo, GpuVendor};
+use crate::pdh::GpuCounters;
+use crate::sourced::{Origin, Sourced};
 use serde::{Deserialize, Serialize};
 use std::ffi::{c_void, OsStr};
 use std::os::windows::ffi::OsStrExt;
@@ -7,21 +11,21 @@ use windows::Win32::System::LibraryLoader::{GetProcAddress, LoadLibraryW};
 use windows::Win32::System::SystemInformation::{GlobalMemoryStatusEx, MEMORYSTATUSEX};
 use windows::Win32::System::Threading::GetSystemTimes;
 
+/// One reading of the PC. Every value says where it came from, or why it is missing.
 #[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct HardwareSensorSnapshot {
-    pub cpu_usage_pct: Option<f32>,
+pub struct SensorSnapshot {
+    pub cpu_load: Sourced<f32>,
+    pub cpu_temp: Sourced<f32>,
     pub ram_used_mb: u64,
     pub ram_total_mb: u64,
-    pub ram_used_pct: f32,
-    pub gpu_provider: Option<String>,
-    pub gpu_util_pct: Option<f32>,
-    pub gpu_temp_c: Option<f32>,
-    pub gpu_power_w: Option<f32>,
-    pub gpu_clock_mhz: Option<u32>,
-    pub gpu_mem_clock_mhz: Option<u32>,
-    pub gpu_fan_pct: Option<u32>,
-    pub gpu_vram_used_mb: Option<u64>,
-    pub gpu_vram_total_mb: Option<u64>,
+    pub gpu_load: Sourced<f32>,
+    pub gpu_temp: Sourced<f32>,
+    pub gpu_power_w: Sourced<f32>,
+    pub gpu_clock_mhz: Sourced<u32>,
+    pub gpu_mem_clock_mhz: Sourced<u32>,
+    pub gpu_fan: Sourced<u32>,
+    pub vram_used_mb: Sourced<u64>,
+    pub vram_total_mb: Sourced<u64>,
 }
 
 #[repr(C)]
@@ -39,6 +43,19 @@ struct NvmlMemory {
     used: u64,
 }
 
+#[repr(C)]
+#[derive(Default)]
+struct NvmlPciInfo {
+    legacy_bus_id: [u8; 16],
+    domain: u32,
+    bus: u32,
+    device: u32,
+    pci_device_id: u32,
+    pci_subsystem_id: u32,
+    bus_id: [u8; 32],
+}
+
+type FnNvmlDeviceGetPciInfo = unsafe extern "C" fn(*mut c_void, *mut NvmlPciInfo) -> i32;
 type FnNvmlInitV2 = unsafe extern "C" fn() -> i32;
 type FnNvmlShutdown = unsafe extern "C" fn() -> i32;
 type FnNvmlDeviceGetCountV2 = unsafe extern "C" fn(*mut u32) -> i32;
@@ -57,6 +74,7 @@ struct NvmlSession {
     get_handle: FnNvmlDeviceGetHandleByIndexV2,
     get_util: FnNvmlDeviceGetUtilizationRates,
     get_temp: FnNvmlDeviceGetTemperature,
+    get_pci: Option<FnNvmlDeviceGetPciInfo>,
     get_power: Option<FnNvmlDeviceGetPowerUsage>,
     get_clock: Option<FnNvmlDeviceGetClockInfo>,
     get_fan: Option<FnNvmlDeviceGetFanSpeed>,
@@ -121,6 +139,7 @@ impl NvmlSession {
                     get_handle,
                     get_util,
                     get_temp,
+                    get_pci: resolve(module, b"nvmlDeviceGetPciInfo_v3\0"),
                     get_power: resolve(module, b"nvmlDeviceGetPowerUsage\0"),
                     get_clock: resolve(module, b"nvmlDeviceGetClockInfo\0"),
                     get_fan: resolve(module, b"nvmlDeviceGetFanSpeed\0"),
@@ -131,17 +150,29 @@ impl NvmlSession {
         None
     }
 
-    fn poll_gpu(&self, adapter_index: u32) -> Option<GpuSensorReading> {
-        unsafe {
-            let mut count = 0u32;
-            if (self.get_count)(&mut count) != 0 || count == 0 {
-                return None;
-            }
-            let target = adapter_index.min(count - 1);
+    /// Finds the NVML device that is the same card DXGI reported. Returns None rather than guessing.
+    unsafe fn find_device(&self, gpu: &GpuInfo) -> Option<*mut c_void> {
+        let mut count = 0u32;
+        if (self.get_count)(&mut count) != 0 {
+            return None;
+        }
+        let want = (gpu.device_id << 16) | gpu.vendor_id;
+        for i in 0..count {
             let mut dev: *mut c_void = std::ptr::null_mut();
-            if (self.get_handle)(target, &mut dev) != 0 || dev.is_null() {
-                return None;
+            if (self.get_handle)(i, &mut dev) != 0 || dev.is_null() {
+                continue;
             }
+            let mut pci = NvmlPciInfo::default();
+            if self.get_pci.is_some_and(|f| f(dev, &mut pci) == 0) && pci.pci_device_id == want {
+                return Some(dev);
+            }
+        }
+        None
+    }
+
+    fn poll_gpu(&self, gpu: &GpuInfo) -> Option<GpuSensorReading> {
+        unsafe {
+            let dev = self.find_device(gpu)?;
 
             let mut util = NvmlUtilization::default();
             let gpu_util_pct = if (self.get_util)(dev, &mut util) == 0 {
@@ -218,16 +249,12 @@ fn filetime_u64(ft: FILETIME) -> u64 {
     ((ft.dwHighDateTime as u64) << 32) | (ft.dwLowDateTime as u64)
 }
 
-/// Stateful host OS + NVML hardware sensor sampler.
-/// CPU load uses the delta between successive `GetSystemTimes` calls;
-/// GPU sensors are read dynamically from `nvml.dll` when available and remain `None` otherwise.
+/// CPU load comes from the change between two calls, so the first reading has none.
 pub struct SystemSensorSampler {
-    prev_idle: u64,
-    prev_kernel: u64,
-    prev_user: u64,
-    has_prev_cpu: bool,
+    prev: Option<(u64, u64)>,
     nvml: Option<NvmlSession>,
-    nvml_attempted: bool,
+    counters: Option<GpuCounters>,
+    started: bool,
 }
 
 impl Default for SystemSensorSampler {
@@ -238,92 +265,58 @@ impl Default for SystemSensorSampler {
 
 impl SystemSensorSampler {
     pub fn new() -> Self {
-        let mut s = Self {
-            prev_idle: 0,
-            prev_kernel: 0,
-            prev_user: 0,
-            has_prev_cpu: false,
-            nvml: None,
-            nvml_attempted: false,
-        };
-        let _ = s.sample_cpu_pct();
-        s
+        Self { prev: None, nvml: None, counters: None, started: false }
     }
 
-    fn sample_cpu_pct(&mut self) -> Option<f32> {
-        let mut idle = FILETIME::default();
-        let mut kernel = FILETIME::default();
-        let mut user = FILETIME::default();
-        unsafe {
-            if GetSystemTimes(Some(&mut idle), Some(&mut kernel), Some(&mut user)).is_err() {
-                return None;
-            }
-        }
-        let i = filetime_u64(idle);
-        let k = filetime_u64(kernel);
-        let u = filetime_u64(user);
-        if !self.has_prev_cpu {
-            self.prev_idle = i;
-            self.prev_kernel = k;
-            self.prev_user = u;
-            self.has_prev_cpu = true;
-            return None;
-        }
-        let di = i.saturating_sub(self.prev_idle);
-        let dk = k.saturating_sub(self.prev_kernel);
-        let du = u.saturating_sub(self.prev_user);
-        self.prev_idle = i;
-        self.prev_kernel = k;
-        self.prev_user = u;
-        let total = dk.saturating_add(du);
-        if total == 0 {
-            return None;
-        }
-        let busy = total.saturating_sub(di);
-        Some(((busy as f64 / total as f64) * 100.0).clamp(0.0, 100.0) as f32)
+    fn sample_cpu(&mut self) -> Option<f32> {
+        let (mut idle, mut kernel, mut user) = (FILETIME::default(), FILETIME::default(), FILETIME::default());
+        unsafe { GetSystemTimes(Some(&mut idle), Some(&mut kernel), Some(&mut user)).ok()? };
+        // Kernel time already includes idle time.
+        let now = (filetime_u64(idle), filetime_u64(kernel) + filetime_u64(user));
+        let before = self.prev.replace(now)?;
+        let total = now.1.saturating_sub(before.1);
+        let idle = now.0.saturating_sub(before.0);
+        (total > 0).then(|| (total.saturating_sub(idle) as f64 / total as f64 * 100.0).clamp(0.0, 100.0) as f32)
     }
 
-    pub fn poll(&mut self) -> HardwareSensorSnapshot {
-        let cpu_usage_pct = self.sample_cpu_pct();
-
-        let mut mem = MEMORYSTATUSEX {
-            dwLength: std::mem::size_of::<MEMORYSTATUSEX>() as u32,
-            ..Default::default()
-        };
+    pub fn poll(&mut self, gpu: Option<&GpuInfo>) -> SensorSnapshot {
+        let cpu = self.sample_cpu();
+        let mut mem = MEMORYSTATUSEX { dwLength: std::mem::size_of::<MEMORYSTATUSEX>() as u32, ..Default::default() };
         unsafe {
             let _ = GlobalMemoryStatusEx(&mut mem);
         }
-        let ram_total_mb = mem.ullTotalPhys / (1024 * 1024);
-        let ram_avail_mb = mem.ullAvailPhys / (1024 * 1024);
-        let ram_used_mb = ram_total_mb.saturating_sub(ram_avail_mb);
-        let ram_used_pct = if ram_total_mb > 0 {
-            ((ram_used_mb as f64 / ram_total_mb as f64) * 100.0) as f32
-        } else {
-            0.0
-        };
-
-        if !self.nvml_attempted {
-            self.nvml_attempted = true;
-            self.nvml = NvmlSession::try_load();
+        let ram_total_mb = mem.ullTotalPhys >> 20;
+        if !self.started {
+            self.started = true;
+            if gpu.is_some_and(|g| g.vendor == GpuVendor::Nvidia) {
+                self.nvml = NvmlSession::try_load();
+            }
+            self.counters = GpuCounters::open();
         }
+        let nv = gpu.and_then(|g| self.nvml.as_ref()?.poll_gpu(g));
+        let counted = if nv.is_none() { gpu.and_then(|g| self.counters.as_mut()?.poll(&g.luid)) } else { None };
 
-        let gpu_reading = self.nvml.as_ref().and_then(|n| n.poll_gpu(0));
-        let gpu_provider = self.nvml.as_ref().map(|_| "NVIDIA NVML".to_string());
-
-        HardwareSensorSnapshot {
-            cpu_usage_pct,
-            ram_used_mb,
+        const M: Origin = Origin::Measured;
+        let why = match gpu {
+            None => "No graphics card was found",
+            Some(g) if g.vendor == GpuVendor::Nvidia => "The NVIDIA driver did not report this",
+            Some(_) => "Windows does not report this for this card",
+        };
+        let pick = |f: fn(&GpuSensorReading) -> Option<f32>| Sourced::from_option(nv.as_ref().and_then(f), M, why);
+        let pick_u = |f: fn(&GpuSensorReading) -> Option<u32>| Sourced::from_option(nv.as_ref().and_then(f), M, why);
+        SensorSnapshot {
+            cpu_load: Sourced::from_option(cpu, M, "Needs a second reading"),
+            cpu_temp: Sourced::unavailable("Windows has no reliable way to read this without installing a driver"),
+            ram_used_mb: ram_total_mb.saturating_sub(mem.ullAvailPhys >> 20),
             ram_total_mb,
-            ram_used_pct,
-            gpu_provider,
-            gpu_util_pct: gpu_reading.as_ref().and_then(|r| r.gpu_util_pct),
-            gpu_temp_c: gpu_reading.as_ref().and_then(|r| r.gpu_temp_c),
-            gpu_power_w: gpu_reading.as_ref().and_then(|r| r.gpu_power_w),
-            gpu_clock_mhz: gpu_reading.as_ref().and_then(|r| r.gpu_clock_mhz),
-            gpu_mem_clock_mhz: gpu_reading.as_ref().and_then(|r| r.gpu_mem_clock_mhz),
-            gpu_fan_pct: gpu_reading.as_ref().and_then(|r| r.gpu_fan_pct),
-            gpu_vram_used_mb: gpu_reading.as_ref().and_then(|r| r.gpu_vram_used_mb),
-            gpu_vram_total_mb: gpu_reading.as_ref().and_then(|r| r.gpu_vram_total_mb),
+            gpu_load: Sourced::from_option(nv.as_ref().and_then(|r| r.gpu_util_pct).or(counted.as_ref().and_then(|c| c.load)), M, why),
+            gpu_temp: pick(|r| r.gpu_temp_c),
+            gpu_power_w: pick(|r| r.gpu_power_w),
+            gpu_clock_mhz: pick_u(|r| r.gpu_clock_mhz),
+            gpu_mem_clock_mhz: pick_u(|r| r.gpu_mem_clock_mhz),
+            gpu_fan: pick_u(|r| r.gpu_fan_pct),
+            vram_used_mb: Sourced::from_option(nv.as_ref().and_then(|r| r.gpu_vram_used_mb).or(counted.and_then(|c| c.vram_used_mb)), M, why),
+            vram_total_mb: Sourced::from_option(nv.as_ref().and_then(|r| r.gpu_vram_total_mb).or(gpu.map(|g| g.dedicated_vram_mb)), M, why),
         }
     }
 }
@@ -333,17 +326,31 @@ mod tests {
     use super::*;
 
     #[test]
-    fn sampler_polls_ram_and_cpu_cleanly() {
-        let mut sampler = SystemSensorSampler::new();
-        std::thread::sleep(std::time::Duration::from_millis(40));
-        let snap = sampler.poll();
-        assert!(snap.ram_total_mb > 0);
-        assert!(snap.ram_used_mb <= snap.ram_total_mb);
-        if let Some(cpu) = snap.cpu_usage_pct {
-            assert!((0.0..=100.0).contains(&cpu));
-        }
-        if snap.gpu_provider.is_some() {
-            assert!(snap.gpu_temp_c.is_some());
-        }
+    fn missing_values_carry_a_reason() {
+        let mut s = SystemSensorSampler::new();
+        let first = s.poll(None);
+        assert!(first.ram_total_mb > 0 && first.cpu_load.value().is_none());
+        std::thread::sleep(std::time::Duration::from_millis(60));
+        let second = s.poll(None);
+        assert!(second.cpu_load.value().is_some_and(|v| (0.0..=100.0).contains(v)));
+        assert!(matches!(second.gpu_load, Sourced::Unavailable { reason } if !reason.is_empty()));
+        assert!(second.cpu_temp.value().is_none());
+    }
+
+    #[test]
+    fn reads_the_real_card_on_this_pc() {
+        let hw = crate::probe_hardware().unwrap();
+        let Some(gpu) = hw.gpus.get(hw.primary_gpu_index) else { return };
+        let mut s = SystemSensorSampler::new();
+        s.poll(Some(gpu));
+        std::thread::sleep(std::time::Duration::from_millis(120));
+        let r = s.poll(Some(gpu));
+        assert!(r.vram_used_mb.value().is_some() && r.gpu_load.value().is_some(), "{r:?}");
+        // The vendor-neutral path has to work on every card, this one included.
+        let mut c = GpuCounters::open().expect("performance counters");
+        c.poll(&gpu.luid);
+        std::thread::sleep(std::time::Duration::from_millis(120));
+        let counted = c.poll(&gpu.luid).expect("counters for this card");
+        assert!(counted.vram_used_mb.is_some_and(|v| v > 0), "{counted:?}");
     }
 }

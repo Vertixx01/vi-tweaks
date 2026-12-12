@@ -1,334 +1,256 @@
-use anyhow::Result;
-use rusqlite::{Connection, params};
+//! Saved recordings. Results from version 1 were based on one sample every half second, so they are left in their old
+//! table and not shown.
+use crate::stats::{summarize, Summary};
+use anyhow::{Context, Result};
+use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
-use std::path::{Path, PathBuf};
-use vi_core::app_data_root;
+use std::collections::BTreeMap;
+use std::path::Path;
+use vi_core::transaction::write_atomic;
+use vi_tweaks_link::Frame;
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct PerfSessionRecord {
+/// Everything that has to match before two recordings can be compared fairly.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Conditions {
+    pub gpu: String,
+    pub driver: String,
+    pub cpu: String,
+    pub ram_mb: u64,
+    pub build: String,
+    pub build_version: Option<String>,
+    pub console: Option<String>,
+    pub output_size: Option<String>,
+    pub hdr: Option<bool>,
+    /// The build's own settings that differ from their defaults.
+    pub options: BTreeMap<String, String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Difference {
+    pub what: String,
+    pub a: String,
+    pub b: String,
+}
+
+impl Conditions {
+    /// What differs, in words. An empty list means a like-for-like comparison.
+    pub fn differences(&self, other: &Self) -> Vec<Difference> {
+        let mut out = Vec::new();
+        let mut check = |what: &str, a: String, b: String| {
+            if a != b {
+                out.push(Difference { what: what.into(), a, b });
+            }
+        };
+        let opt = |v: &Option<String>| v.clone().unwrap_or_else(|| "not known".into());
+        let hdr = |v: Option<bool>| match v { Some(true) => "on", Some(false) => "off", None => "not known" }.to_string();
+        check("Build", self.build.clone(), other.build.clone());
+        check("Build version", opt(&self.build_version), opt(&other.build_version));
+        check("Graphics card", self.gpu.clone(), other.gpu.clone());
+        check("Driver", self.driver.clone(), other.driver.clone());
+        check("Processor", self.cpu.clone(), other.cpu.clone());
+        check("Memory", format!("{} GB", self.ram_mb.div_ceil(1024)), format!("{} GB", other.ram_mb.div_ceil(1024)));
+        check("Console type", opt(&self.console), opt(&other.console));
+        check("Output size", opt(&self.output_size), opt(&other.output_size));
+        check("HDR", hdr(self.hdr), hdr(other.hdr));
+        let keys: std::collections::BTreeSet<_> = self.options.keys().chain(other.options.keys()).collect();
+        for k in keys {
+            let v = |c: &Self| c.options.get(k).cloned().unwrap_or_else(|| "default".into());
+            check(k, v(self), v(other));
+        }
+        out
+    }
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
+pub struct SensorSample {
+    pub t: f32,
+    pub gpu_load: Option<f32>,
+    pub gpu_temp: Option<f32>,
+    pub gpu_power: Option<f32>,
+    pub vram_mb: Option<u64>,
+    pub cpu_load: Option<f32>,
+    pub ram_mb: Option<u64>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct RecordingInfo {
     pub id: i64,
+    pub name: String,
     pub build_id: String,
     pub build_name: String,
-    pub build_family: String,
-    pub build_version: String,
-    pub gpu_name: String,
-    pub driver_version: String,
-    pub console_mode: String,
-    pub resolution: String,
-    pub upscaler: String,
-    pub frame_gen: String,
-    pub preset_name: String,
-    pub shader_packs: String,
+    /// When recording began.
     pub started_at: String,
-    pub duration_s: f64,
-    pub avg_fps: f64,
-    pub median_fps: f64,
-    pub fps_1_low: f64,
-    pub fps_0_1_low: f64,
-    pub avg_frametime_ms: f64,
-    pub p95_ms: f64,
-    pub p99_ms: f64,
-    pub hitch_count: i64,
-    pub peak_vram_mb: f64,
-    pub peak_ram_mb: f64,
-    pub shared_spill_mb: f64,
+    /// Where frame times came from: "build", "hook" or "presentmon".
+    pub source: String,
+    pub conditions: Conditions,
+    pub summary: Summary,
+    /// Frames lost because the app could not keep up. Above zero, treat the lows with care.
+    pub missed: u64,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct PerfSamplePoint {
-    pub t_sec: f64,
-    pub fps: f64,
-    pub frametime_ms: f64,
-    pub vram_mb: f64,
+#[derive(Debug, Clone, Serialize)]
+pub struct Recording {
+    #[serde(flatten)]
+    pub info: RecordingInfo,
+    pub frames_ms: Vec<f32>,
+    pub sensors: Vec<SensorSample>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct BuildSummaryRow {
-    pub build_id: String,
-    pub build_name: String,
-    pub build_family: String,
-    pub run_count: i64,
-    pub best_avg_fps: f64,
-    pub avg_1_low_fps: f64,
-    pub avg_peak_vram_mb: f64,
-    pub last_run_at: String,
-}
-
-pub struct PerfDatabase {
+pub struct Database {
     conn: Connection,
 }
 
-impl PerfDatabase {
-    pub fn default_path() -> PathBuf {
-        app_data_root().join("vi_tweaks.db")
-    }
+/// Frames are stored as 32-bit floats, with the sign marking generated ones.
+fn pack(frames: &[Frame]) -> Vec<u8> {
+    frames.iter().flat_map(|f| (if f.generated { -f.ms } else { f.ms }).to_le_bytes()).collect()
+}
+fn unpack(bytes: &[u8]) -> Vec<Frame> {
+    bytes
+        .chunks_exact(4)
+        .map(|c| f32::from_le_bytes([c[0], c[1], c[2], c[3]]))
+        .map(|v| Frame { ms: v.abs(), generated: v < 0.0 })
+        .collect()
+}
 
+const COLUMNS: &str = "id, name, build_id, build_name, started_at, source, conditions, summary, missed";
+
+fn info(r: &rusqlite::Row) -> rusqlite::Result<RecordingInfo> {
+    let json = |i: usize| r.get::<_, String>(i);
+    Ok(RecordingInfo {
+        id: r.get(0)?,
+        name: r.get(1)?,
+        build_id: r.get(2)?,
+        build_name: r.get(3)?,
+        started_at: r.get(4)?,
+        source: r.get(5)?,
+        conditions: serde_json::from_str(&json(6)?).unwrap_or_default(),
+        summary: serde_json::from_str(&json(7)?).unwrap_or_default(),
+        missed: r.get::<_, i64>(8)? as u64,
+    })
+}
+
+impl Database {
     pub fn open(path: &Path) -> Result<Self> {
         if let Some(parent) = path.parent() {
             std::fs::create_dir_all(parent)?;
         }
         let conn = Connection::open(path)?;
+        conn.busy_timeout(std::time::Duration::from_secs(3))?;
         conn.execute_batch(
-            "CREATE TABLE IF NOT EXISTS perf_sessions (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                build_id TEXT NOT NULL,
-                build_name TEXT NOT NULL,
-                build_family TEXT NOT NULL,
-                build_version TEXT NOT NULL,
-                gpu_name TEXT NOT NULL,
-                driver_version TEXT NOT NULL,
-                console_mode TEXT NOT NULL,
-                resolution TEXT NOT NULL,
-                upscaler TEXT NOT NULL,
-                frame_gen TEXT NOT NULL,
-                preset_name TEXT NOT NULL,
-                shader_packs TEXT NOT NULL,
-                started_at TEXT NOT NULL,
-                duration_s REAL NOT NULL,
-                avg_fps REAL NOT NULL,
-                median_fps REAL NOT NULL,
-                fps_1_low REAL NOT NULL,
-                fps_0_1_low REAL NOT NULL,
-                avg_frametime_ms REAL NOT NULL,
-                p95_ms REAL NOT NULL,
-                p99_ms REAL NOT NULL,
-                hitch_count INTEGER NOT NULL,
-                peak_vram_mb REAL NOT NULL,
-                peak_ram_mb REAL NOT NULL,
-                shared_spill_mb REAL NOT NULL
-            );
-            CREATE TABLE IF NOT EXISTS perf_samples (
-                session_id INTEGER NOT NULL,
-                t_sec REAL NOT NULL,
-                fps REAL NOT NULL,
-                frametime_ms REAL NOT NULL,
-                vram_mb REAL NOT NULL,
-                FOREIGN KEY(session_id) REFERENCES perf_sessions(id) ON DELETE CASCADE
+            "CREATE TABLE IF NOT EXISTS recordings (
+                id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, build_id TEXT NOT NULL, build_name TEXT NOT NULL,
+                started_at TEXT NOT NULL, source TEXT NOT NULL, conditions TEXT NOT NULL, summary TEXT NOT NULL,
+                missed INTEGER NOT NULL, frames BLOB NOT NULL, sensors TEXT NOT NULL
             );",
         )?;
         Ok(Self { conn })
     }
 
-    pub fn insert_session(&self, rec: &PerfSessionRecord, samples: &[PerfSamplePoint]) -> Result<i64> {
+    /// Saves a recording. Returns None when there were too few frames to mean anything.
+    pub fn insert(&self, mut rec: RecordingInfo, frames: &[Frame], sensors: &[SensorSample]) -> Result<Option<i64>> {
+        let frames: Vec<Frame> = frames.iter().copied().filter(crate::stats::valid).collect();
+        let Some(summary) = summarize(&frames).filter(|s| s.seconds >= 5.0) else { return Ok(None) };
+        rec.summary = summary;
         self.conn.execute(
-            "INSERT INTO perf_sessions (
-                build_id, build_name, build_family, build_version, gpu_name, driver_version,
-                console_mode, resolution, upscaler, frame_gen, preset_name, shader_packs,
-                started_at, duration_s, avg_fps, median_fps, fps_1_low, fps_0_1_low,
-                avg_frametime_ms, p95_ms, p99_ms, hitch_count, peak_vram_mb, peak_ram_mb,
-                shared_spill_mb
-            ) VALUES (
-                ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12,
-                ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22, ?23, ?24, ?25
-            )",
-            params![
-                rec.build_id,
-                rec.build_name,
-                rec.build_family,
-                rec.build_version,
-                rec.gpu_name,
-                rec.driver_version,
-                rec.console_mode,
-                rec.resolution,
-                rec.upscaler,
-                rec.frame_gen,
-                rec.preset_name,
-                rec.shader_packs,
-                rec.started_at,
-                rec.duration_s,
-                rec.avg_fps,
-                rec.median_fps,
-                rec.fps_1_low,
-                rec.fps_0_1_low,
-                rec.avg_frametime_ms,
-                rec.p95_ms,
-                rec.p99_ms,
-                rec.hitch_count,
-                rec.peak_vram_mb,
-                rec.peak_ram_mb,
-                rec.shared_spill_mb,
-            ],
+            "INSERT INTO recordings (name, build_id, build_name, started_at, source, conditions, summary, missed, frames, sensors)
+             VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10)",
+            params![rec.name, rec.build_id, rec.build_name, rec.started_at, rec.source, serde_json::to_string(&rec.conditions)?,
+                serde_json::to_string(&rec.summary)?, rec.missed as i64, pack(&frames), serde_json::to_string(sensors)?],
         )?;
-        let session_id = self.conn.last_insert_rowid();
-        let mut stmt = self.conn.prepare(
-            "INSERT INTO perf_samples (session_id, t_sec, fps, frametime_ms, vram_mb) VALUES (?1, ?2, ?3, ?4, ?5)",
-        )?;
-        for s in samples {
-            stmt.execute(params![session_id, s.t_sec, s.fps, s.frametime_ms, s.vram_mb])?;
-        }
-        Ok(session_id)
+        Ok(Some(self.conn.last_insert_rowid()))
     }
 
-    pub fn list_sessions(&self, build_id: Option<&str>, limit: usize) -> Result<Vec<PerfSessionRecord>> {
-        let mut rows = Vec::new();
-        let sql = if build_id.is_some() {
-            "SELECT id, build_id, build_name, build_family, build_version, gpu_name, driver_version,
-                    console_mode, resolution, upscaler, frame_gen, preset_name, shader_packs,
-                    started_at, duration_s, avg_fps, median_fps, fps_1_low, fps_0_1_low,
-                    avg_frametime_ms, p95_ms, p99_ms, hitch_count, peak_vram_mb, peak_ram_mb,
-                    shared_spill_mb
-             FROM perf_sessions WHERE build_id = ?1 ORDER BY id DESC LIMIT ?2"
-        } else {
-            "SELECT id, build_id, build_name, build_family, build_version, gpu_name, driver_version,
-                    console_mode, resolution, upscaler, frame_gen, preset_name, shader_packs,
-                    started_at, duration_s, avg_fps, median_fps, fps_1_low, fps_0_1_low,
-                    avg_frametime_ms, p95_ms, p99_ms, hitch_count, peak_vram_mb, peak_ram_mb,
-                    shared_spill_mb
-             FROM perf_sessions ORDER BY id DESC LIMIT ?1"
-        };
-
-        let mut stmt = self.conn.prepare(sql)?;
-        let mapper = |r: &rusqlite::Row<'_>| -> rusqlite::Result<PerfSessionRecord> {
-            Ok(PerfSessionRecord {
-                id: r.get(0)?,
-                build_id: r.get(1)?,
-                build_name: r.get(2)?,
-                build_family: r.get(3)?,
-                build_version: r.get(4)?,
-                gpu_name: r.get(5)?,
-                driver_version: r.get(6)?,
-                console_mode: r.get(7)?,
-                resolution: r.get(8)?,
-                upscaler: r.get(9)?,
-                frame_gen: r.get(10)?,
-                preset_name: r.get(11)?,
-                shader_packs: r.get(12)?,
-                started_at: r.get(13)?,
-                duration_s: r.get(14)?,
-                avg_fps: r.get(15)?,
-                median_fps: r.get(16)?,
-                fps_1_low: r.get(17)?,
-                fps_0_1_low: r.get(18)?,
-                avg_frametime_ms: r.get(19)?,
-                p95_ms: r.get(20)?,
-                p99_ms: r.get(21)?,
-                hitch_count: r.get(22)?,
-                peak_vram_mb: r.get(23)?,
-                peak_ram_mb: r.get(24)?,
-                shared_spill_mb: r.get(25)?,
-            })
-        };
-
-        if let Some(bid) = build_id {
-            let iter = stmt.query_map(params![bid, limit as i64], mapper)?;
-            for item in iter {
-                rows.push(item?);
-            }
-        } else {
-            let iter = stmt.query_map(params![limit as i64], mapper)?;
-            for item in iter {
-                rows.push(item?);
-            }
-        }
+    pub fn list(&self) -> Result<Vec<RecordingInfo>> {
+        let mut q = self.conn.prepare(&format!("SELECT {COLUMNS} FROM recordings ORDER BY id DESC LIMIT 500"))?;
+        let rows = q.query_map([], info)?.collect::<rusqlite::Result<Vec<_>>>()?;
         Ok(rows)
     }
 
-    pub fn summarize_by_build(&self) -> Result<Vec<BuildSummaryRow>> {
-        let mut stmt = self.conn.prepare(
-            "SELECT build_id, build_name, build_family, COUNT(*), MAX(avg_fps), AVG(fps_1_low), AVG(peak_vram_mb), MAX(started_at)
-             FROM perf_sessions
-             GROUP BY build_id
-             ORDER BY MAX(avg_fps) DESC",
-        )?;
-        let iter = stmt.query_map([], |r| {
-            Ok(BuildSummaryRow {
-                build_id: r.get(0)?,
-                build_name: r.get(1)?,
-                build_family: r.get(2)?,
-                run_count: r.get(3)?,
-                best_avg_fps: r.get(4)?,
-                avg_1_low_fps: r.get(5)?,
-                avg_peak_vram_mb: r.get(6)?,
-                last_run_at: r.get(7)?,
+    fn frames(&self, id: i64) -> Result<(RecordingInfo, Vec<Frame>, Vec<SensorSample>)> {
+        self.conn
+            .query_row(&format!("SELECT {COLUMNS}, frames, sensors FROM recordings WHERE id = ?1"), [id], |r| {
+                let sensors: String = r.get(10)?;
+                Ok((info(r)?, unpack(&r.get::<_, Vec<u8>>(9)?), serde_json::from_str(&sensors).unwrap_or_default()))
             })
-        })?;
-        let mut out = Vec::new();
-        for item in iter {
-            out.push(item?);
-        }
-        Ok(out)
+            .optional()?
+            .context("that recording no longer exists")
     }
 
-    pub fn export_session_csv(&self, session_id: i64, out_path: &Path) -> Result<()> {
-        let mut stmt = self.conn.prepare(
-            "SELECT t_sec, fps, frametime_ms, vram_mb FROM perf_samples WHERE session_id = ?1 ORDER BY t_sec ASC",
-        )?;
-        let mut lines = vec!["TimeInSeconds,FPS,MsBetweenPresents,DedicatedVRAMUsedMB".to_string()];
-        let iter = stmt.query_map(params![session_id], |r| {
-            let t: f64 = r.get(0)?;
-            let fps: f64 = r.get(1)?;
-            let ft: f64 = r.get(2)?;
-            let vram: f64 = r.get(3)?;
-            Ok(format!("{t:.3},{fps:.2},{ft:.3},{vram:.1}"))
-        })?;
-        for row in iter {
-            lines.push(row?);
-        }
-        if let Some(parent) = out_path.parent() {
-            std::fs::create_dir_all(parent)?;
-        }
-        std::fs::write(out_path, lines.join("\r\n"))?;
+    pub fn get(&self, id: i64) -> Result<Recording> {
+        let (info, frames, sensors) = self.frames(id)?;
+        Ok(Recording { info, frames_ms: frames.iter().map(|f| f.ms).collect(), sensors })
+    }
+
+    pub fn rename(&self, id: i64, name: &str) -> Result<()> {
+        let name: String = name.trim().chars().take(80).collect();
+        anyhow::ensure!(!name.is_empty(), "a recording needs a name");
+        anyhow::ensure!(self.conn.execute("UPDATE recordings SET name = ?2 WHERE id = ?1", params![id, name])? == 1, "that recording no longer exists");
         Ok(())
+    }
+
+    pub fn delete(&self, id: i64) -> Result<()> {
+        anyhow::ensure!(self.conn.execute("DELETE FROM recordings WHERE id = ?1", [id])? == 1, "that recording no longer exists");
+        Ok(())
+    }
+
+    pub fn export_csv(&self, id: i64, to: &Path) -> Result<()> {
+        let (_, frames, _) = self.frames(id)?;
+        let mut text = String::from("Frame,TimeInSeconds,MsBetweenPresents,Generated\r\n");
+        let mut t = 0.0f64;
+        for (i, f) in frames.iter().enumerate() {
+            t += f64::from(f.ms) / 1000.0;
+            text.push_str(&format!("{},{t:.6},{:.4},{}\r\n", i + 1, f.ms, u8::from(f.generated)));
+        }
+        write_atomic(to, text.as_bytes())
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use tempfile::tempdir;
+
+    fn rec() -> RecordingInfo {
+        RecordingInfo {
+            id: 0, name: "Run".into(), build_id: "b".into(), build_name: "B".into(), started_at: "2026-12-12T00:00:00Z".into(),
+            source: "build".into(), conditions: Conditions { gpu: "RTX".into(), ..Default::default() }, summary: Summary::default(), missed: 0,
+        }
+    }
 
     #[test]
-    fn records_queries_and_exports_sessions() {
-        let dir = tempdir().unwrap();
-        let db = PerfDatabase::open(&dir.path().join("perf.db")).unwrap();
-        let rec = PerfSessionRecord {
-            id: 0,
-            build_id: "vodka-123".into(),
-            build_name: "VODKA".into(),
-            build_family: "Vodka".into(),
-            build_version: "v0.4.0".into(),
-            gpu_name: "NVIDIA GeForce RTX 3070 Ti".into(),
-            driver_version: "621.47".into(),
-            console_mode: "series-s".into(),
-            resolution: "1920x1080".into(),
-            upscaler: "dlss:quality".into(),
-            frame_gen: "dlss:2x".into(),
-            preset_name: "8 GB Balanced".into(),
-            shader_packs: "vram-8gb-strip,lighting-hdr-composite".into(),
-            started_at: "2026-12-11T18:30:00Z".into(),
-            duration_s: 60.0,
-            avg_fps: 46.2,
-            median_fps: 47.0,
-            fps_1_low: 35.8,
-            fps_0_1_low: 29.1,
-            avg_frametime_ms: 21.6,
-            p95_ms: 26.4,
-            p99_ms: 27.9,
-            hitch_count: 2,
-            peak_vram_mb: 6120.0,
-            peak_ram_mb: 11200.0,
-            shared_spill_mb: 0.0,
+    fn saves_reads_exports_and_deletes() {
+        let d = tempfile::tempdir().unwrap();
+        let path = d.path().join("p.db");
+        let frames: Vec<Frame> = (0..1000).map(|i| Frame { ms: 10.0, generated: i % 2 == 1 }).collect();
+        let id = {
+            let db = Database::open(&path).unwrap();
+            assert_eq!(db.insert(rec(), &frames[..20], &[]).unwrap(), None, "too short to mean anything");
+            db.insert(rec(), &frames, &[SensorSample { t: 1.0, gpu_temp: Some(60.0), ..Default::default() }]).unwrap().unwrap()
         };
-        let sid = db
-            .insert_session(
-                &rec,
-                &[PerfSamplePoint {
-                    t_sec: 1.0,
-                    fps: 46.2,
-                    frametime_ms: 21.6,
-                    vram_mb: 6120.0,
-                }],
-            )
-            .unwrap();
-        assert!(sid > 0);
-        let list = db.list_sessions(Some("vodka-123"), 10).unwrap();
-        assert_eq!(list.len(), 1);
-        assert!((list[0].avg_fps - 46.2).abs() < 1e-3);
+        let db = Database::open(&path).unwrap();
+        assert_eq!(db.list().unwrap().len(), 1);
+        let r = db.get(id).unwrap();
+        assert_eq!((r.frames_ms.len(), r.sensors.len()), (1000, 1));
+        assert!((r.info.summary.rendered_fps.unwrap() - 50.0).abs() < 1e-6);
+        db.rename(id, " Night drive ").unwrap();
+        assert_eq!(db.get(id).unwrap().info.name, "Night drive");
+        assert!(db.rename(id, "  ").is_err());
+        let csv = d.path().join("o.csv");
+        db.export_csv(id, &csv).unwrap();
+        let text = std::fs::read_to_string(csv).unwrap();
+        assert_eq!(text.lines().count(), 1001);
+        assert!(text.contains("2,0.020000,10.0000,1"));
+        db.delete(id).unwrap();
+        assert!(db.get(id).is_err() && db.delete(id).is_err());
+    }
 
-        let csv_path = dir.path().join("export.csv");
-        db.export_session_csv(sid, &csv_path).unwrap();
-        let csv = std::fs::read_to_string(csv_path).unwrap();
-        assert!(csv.contains("TimeInSeconds,FPS,MsBetweenPresents,DedicatedVRAMUsedMB"));
-        assert!(csv.contains("46.20"));
+    #[test]
+    fn differences_are_spelled_out() {
+        let a = Conditions { gpu: "A".into(), options: BTreeMap::from([("Upscaler".into(), "dlss".into())]), ..Default::default() };
+        assert!(a.differences(&a).is_empty());
+        let b = Conditions { gpu: "B".into(), ..Default::default() };
+        let d = a.differences(&b);
+        assert_eq!(d.iter().map(|x| x.what.as_str()).collect::<Vec<_>>(), ["Graphics card", "Upscaler"]);
+        assert_eq!(d[1].b, "default");
     }
 }

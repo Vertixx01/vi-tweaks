@@ -1,68 +1,28 @@
+//! Finds game folders and builds. Reads only; never starts or changes anything it finds.
+use crate::config::BuildOverride;
+use crate::paths::expand;
+use crate::pe::read_pe_version_strings;
+use crate::probe::{read_exe, ExeImage};
+use crate::registry::{registry, Family, LaunchStyle};
 use serde::{Deserialize, Serialize};
-use std::collections::HashSet;
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::path::{Path, PathBuf};
 use walkdir::WalkDir;
 
-#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Hash)]
-pub enum BuildFamily {
-    Vodka,
-    LarpCity,
-    LarpAmd,
-    LarpCnf,
-    MiniXs,
-    Darner,
-    Sixmoon,
-    ScarlettPort,
-    Whiplash,
-    Mandy,
-    ReVictory,
-    Victory,
-    FoxHound,
-    Custom,
-}
+pub const GAME_EXE: &str = "game_scarlett_master.exe";
+/// The title id every LARP-family build files its data under.
+pub const TITLE_ID: &str = "7952987A";
 
-impl BuildFamily {
-    pub fn display_name(&self) -> &'static str {
-        match self {
-            Self::Vodka => "VODKA",
-            Self::LarpCity => "LarpCity",
-            Self::LarpAmd => "Larp-AMD",
-            Self::LarpCnf => "CNF-Larp",
-            Self::MiniXs => "MiniXS",
-            Self::Darner => "Darner",
-            Self::Sixmoon => "Sixmoon",
-            Self::ScarlettPort => "ScarlettPort",
-            Self::Whiplash => "Whiplash",
-            Self::Mandy => "Mandy",
-            Self::ReVictory => "ReVIctory",
-            Self::Victory => "VIctory",
-            Self::FoxHound => "FoxHound",
-            Self::Custom => "Custom Runner",
-        }
-    }
-
-    pub fn portwatch_id_hint(&self) -> &'static str {
-        match self {
-            Self::Vodka => "vodka",
-            Self::LarpCity | Self::LarpCnf => "cnf",
-            Self::LarpAmd => "larp-amd",
-            Self::MiniXs => "minixs",
-            Self::Darner => "darner",
-            Self::Sixmoon => "sixmoon",
-            Self::ScarlettPort => "scarlettport",
-            Self::Whiplash => "whiplash",
-            Self::Mandy => "mandy",
-            Self::ReVictory => "revictory",
-            Self::Victory => "victory-nvidia",
-            Self::FoxHound => "foxhound",
-            Self::Custom => "",
-        }
-    }
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "kebab-case")]
+pub enum Severity {
+    Error,
+    Warning,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct GameIntegrityIssue {
-    pub severity: String, // "error" | "warning"
+pub struct GameIssue {
+    pub severity: Severity,
     pub path: String,
     pub message: String,
 }
@@ -71,629 +31,464 @@ pub struct GameIntegrityIssue {
 pub struct GameInstallation {
     pub game_dir: PathBuf,
     pub game_exe: PathBuf,
-    pub exe_size_bytes: u64,
-    pub has_microsoft_config: bool,
-    pub has_pack_dir: bool,
-    pub has_ttdb_graphics: bool,
-    pub rpf_count: usize,
-    pub issues: Vec<GameIntegrityIssue>,
+    pub issues: Vec<GameIssue>,
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, PartialOrd, Ord)]
+#[serde(rename_all = "kebab-case")]
+pub enum Confidence {
+    Low,
+    Medium,
+    High,
+    /// The user told us what it is.
+    Confirmed,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct Evidence {
+    pub family: String,
+    pub detail: String,
+    pub weight: u32,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct BuildPaths {
+    pub data: Option<PathBuf>,
+    pub cache: Option<PathBuf>,
+    pub logs: Option<PathBuf>,
+    pub settings: Option<PathBuf>,
+    pub options: Option<PathBuf>,
+    pub shader_replace: Option<PathBuf>,
+    /// How the data folder was found.
+    pub found_by: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct Component {
+    pub id: String,
+    pub label: String,
+    pub path: PathBuf,
+    pub version: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct DetectedBuild {
     pub id: String,
     pub name: String,
-    pub family: BuildFamily,
+    pub family: String,
+    pub family_name: String,
+    pub launch: LaunchStyle,
+    pub version: Option<String>,
+    /// Identifies the exact compile, when the build embeds one.
+    pub build_stamp: Option<String>,
     pub exe_path: PathBuf,
     pub root_dir: PathBuf,
     pub bin_dir: PathBuf,
-    pub version_tag: Option<String>,
-    pub settings_ini_path: Option<PathBuf>,
-    pub options_ini_path: Option<PathBuf>,
-    pub darner_settings_path: Option<PathBuf>,
-    pub shader_replace_dir: Option<PathBuf>,
-    pub cache_dir: Option<PathBuf>,
-    pub data_dir: Option<PathBuf>,
-    pub logs_dir: Option<PathBuf>,
-    pub mods_dir: Option<PathBuf>,
-    pub has_agility_sdk: bool,
-    pub has_dlss: bool,
-    pub has_fsr: bool,
-    pub has_xess: bool,
-    pub has_streamline: bool,
-    pub has_optiscaler: bool,
-    pub has_mfg_unlocker: bool,
-    pub supports_shader_replace: bool,
-    pub supports_native_preload: bool,
-    /// "high" | "medium" | "low" — how many independent signals agreed on this identification.
-    #[serde(default = "default_confidence")]
-    pub confidence: String,
-    /// Human-readable detection signals that fired (exe name, BUILD.txt, folders, bundled DLLs).
-    #[serde(default)]
-    pub detection_signals: Vec<String>,
-    /// PortWatch effort id hint used to join community data (e.g. "vodka", "cnf").
-    #[serde(default)]
+    pub confidence: Confidence,
+    pub evidence: Vec<Evidence>,
+    /// Other families the evidence also pointed at.
+    pub alternatives: Vec<String>,
     pub portwatch_id: Option<String>,
-    /// True when matched only by user-picked folder heuristics rather than a known runner exe.
-    #[serde(default)]
-    pub manual: bool,
-    /// ProductName / FileDescription extracted from PE version resource when present.
-    #[serde(default)]
-    pub pe_product_name: Option<String>,
-    /// FileVersion / ProductVersion extracted from PE version resource when present.
-    #[serde(default)]
-    pub pe_file_version: Option<String>,
+    pub repo: Option<String>,
+    pub vendors: Vec<String>,
+    pub note: Option<String>,
+    pub paths: BuildPaths,
+    pub components: Vec<Component>,
+    /// Environment variables found inside the executable.
+    pub variables: BTreeSet<String>,
 }
 
-fn default_confidence() -> String {
-    "medium".to_string()
+impl DetectedBuild {
+    pub fn reads(&self, variable: &str) -> bool {
+        self.variables.contains(variable)
+    }
+    pub fn component(&self, id: &str) -> Option<&Component> {
+        self.components.iter().find(|c| c.id == id)
+    }
+    /// Folders VI Tweaks may write in on behalf of this build.
+    pub fn writable_roots(&self) -> Vec<PathBuf> {
+        let mut roots = vec![self.root_dir.clone(), self.bin_dir.clone()];
+        roots.extend(self.paths.data.clone());
+        roots.extend(self.paths.cache.clone());
+        roots.extend(self.paths.settings.as_ref().and_then(|p| p.parent()).map(Path::to_path_buf));
+        roots
+    }
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct DiscoveryReport {
     pub games: Vec<GameInstallation>,
     pub builds: Vec<DetectedBuild>,
     pub scanned_roots: Vec<PathBuf>,
+    /// Folders that were asked for but could not be read.
+    pub missing_roots: Vec<PathBuf>,
 }
 
-/// Validates a directory containing `game_scarlett_master.exe` strictly read-only.
 pub fn inspect_game_dir(dir: &Path) -> Option<GameInstallation> {
-    let exe = dir.join("game_scarlett_master.exe");
-    let meta = std::fs::metadata(&exe).ok()?;
-    if !meta.is_file() {
+    let game_exe = dir.join(GAME_EXE);
+    if !game_exe.is_file() {
         return None;
     }
-
     let mut issues = Vec::new();
-    let has_microsoft_config = dir.join("MicrosoftGame.Config").is_file();
-    let has_pack_dir = dir.join("pack").is_dir();
-    let ttdb_path = dir.join("data").join("ttdb").join("graphics").join("ttdb_graphics.ttpf");
-    let has_ttdb_graphics = ttdb_path.is_file();
-
-    if !has_pack_dir {
-        issues.push(GameIntegrityIssue {
-            severity: "error".into(),
+    if !dir.join("pack").is_dir() {
+        issues.push(GameIssue {
+            severity: Severity::Error,
             path: dir.join("pack").display().to_string(),
-            message: "Missing pack\\ folder required for title boot.".into(),
+            message: "The pack folder is missing. The game cannot start without it.".into(),
         });
     }
-    if !has_ttdb_graphics {
-        issues.push(GameIntegrityIssue {
-            severity: "warning".into(),
-            path: ttdb_path.display().to_string(),
-            message: "Missing data\\ttdb\\graphics\\ttdb_graphics.ttpf (causes +0x3e42541 crash after title screen).".into(),
+    let ttdb = dir.join("data").join("ttdb").join("graphics").join("ttdb_graphics.ttpf");
+    if !ttdb.is_file() {
+        issues.push(GameIssue {
+            severity: Severity::Warning,
+            path: ttdb.display().to_string(),
+            message: "A graphics data file is missing. Builds are known to crash after the title screen without it.".into(),
         });
     }
-
-    let mut rpf_count = 0usize;
-    if let Ok(entries) = std::fs::read_dir(dir) {
-        for entry in entries.flatten() {
-            let p = entry.path();
-            if p.extension().and_then(|e| e.to_str()).map(|e| e.eq_ignore_ascii_case("rpf")).unwrap_or(false) {
-                rpf_count += 1;
-                if let Ok(m) = entry.metadata() {
-                    if m.len() == 0 {
-                        issues.push(GameIntegrityIssue {
-                            severity: "error".into(),
-                            path: p.display().to_string(),
-                            message: "0-byte truncated .rpf archive detected.".into(),
-                        });
-                    }
-                }
-            }
+    for entry in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+        let p = entry.path();
+        let is_rpf = p.extension().is_some_and(|e| e.eq_ignore_ascii_case("rpf"));
+        if is_rpf && entry.metadata().is_ok_and(|m| m.len() == 0) {
+            issues.push(GameIssue {
+                severity: Severity::Error,
+                path: p.display().to_string(),
+                message: "This archive is empty, so the copy is incomplete.".into(),
+            });
         }
     }
-
-    Some(GameInstallation {
-        game_dir: dir.to_path_buf(),
-        game_exe: exe,
-        exe_size_bytes: meta.len(),
-        has_microsoft_config,
-        has_pack_dir,
-        has_ttdb_graphics,
-        rpf_count,
-        issues,
-    })
+    Some(GameInstallation { game_dir: dir.to_path_buf(), game_exe, issues })
 }
 
-fn first_existing_dir(candidates: &[PathBuf]) -> Option<PathBuf> {
-    candidates.iter().find(|p| p.is_dir()).cloned()
+fn file_name_lower(p: &Path) -> String {
+    p.file_name().map(|s| s.to_string_lossy().to_ascii_lowercase()).unwrap_or_default()
 }
 
-fn first_existing_file(candidates: &[PathBuf]) -> Option<PathBuf> {
-    candidates.iter().find(|p| p.is_file()).cloned()
-}
-
-fn detect_build_family(exe_path: &Path, root_dir: &Path) -> BuildFamily {
-    let fname = exe_path
-        .file_name()
-        .and_then(|s| s.to_str())
-        .unwrap_or("")
-        .to_ascii_lowercase();
-    let root_lower = root_dir.display().to_string().to_ascii_lowercase();
-
-    match fname.as_str() {
-        "vodka.exe" => BuildFamily::Vodka,
-        "darner.exe" => BuildFamily::Darner,
-        "minixs.exe" | "minivi.exe" => BuildFamily::MiniXs,
-        "foxhound.exe" => BuildFamily::FoxHound,
-        "sixmoon.exe" => BuildFamily::Sixmoon,
-        "scarlettport-runtime.exe" => BuildFamily::ScarlettPort,
-        "whiplash.exe" => BuildFamily::Whiplash,
-        "leonida.exe" => BuildFamily::Mandy,
-        "larp.exe" => {
-            let build_txt = std::fs::read_to_string(root_dir.join("BUILD.txt"))
-                .unwrap_or_default()
-                .to_ascii_lowercase();
-            if root_lower.contains("amd") || build_txt.contains("larp-amd") {
-                BuildFamily::LarpAmd
-            } else if build_txt.contains("larpcity") || root_lower.contains("community") {
-                BuildFamily::LarpCity
+fn gather_evidence(exe: &Path, root: &Path, image: Option<&ExeImage>, build_txt: &str, product: Option<&str>) -> Vec<Evidence> {
+    let exe_name = file_name_lower(exe);
+    let folder = file_name_lower(root);
+    let reg = registry();
+    let sharers = reg.families.iter().filter(|f| f.exes.contains(&exe_name)).count();
+    let mut out = Vec::new();
+    for f in &reg.families {
+        let mut add = |weight, detail: String| out.push(Evidence { family: f.id.clone(), detail, weight });
+        if f.exes.contains(&exe_name) {
+            if sharers == 1 {
+                add(2, format!("Executable is named {exe_name}"));
             } else {
-                BuildFamily::LarpCnf
+                add(1, format!("Executable is named {exe_name}, which {sharers} builds share"));
             }
         }
-        "victory.exe" => {
-            if root_dir.join("whiplash-runtime.json").is_file() || root_lower.contains("whiplash") {
-                BuildFamily::Whiplash
-            } else if root_lower.contains("revictory") || root_dir.join("victory.toml").is_file() {
-                BuildFamily::ReVictory
-            } else {
-                BuildFamily::Victory
-            }
+        if let Some(m) = image.and_then(|i| f.markers.iter().find(|m| i.contains(m))) {
+            // Forks quote each other in comments and messages, so this only proves much when the name fits too.
+            let fits = f.exes.contains(&exe_name);
+            add(if fits { 5 } else { 1 }, format!("Executable contains \"{m}\""));
         }
-        _ => BuildFamily::Custom,
+        if let Some(t) = f.build_txt.iter().find(|t| build_txt.contains(*t)) {
+            add(4, format!("BUILD.txt mentions \"{t}\""));
+        }
+        let name = f.name.to_ascii_lowercase();
+        if product.is_some_and(|p| p.to_ascii_lowercase().contains(&name)) {
+            add(3, format!("File details name it \"{}\"", product.unwrap_or_default()));
+        }
+        if folder.contains(&f.id) || folder.contains(&name) {
+            add(1, format!("Folder is named {folder} (a hint only)"));
+        }
     }
+    out
 }
 
-fn read_pe_version_strings(exe_path: &Path) -> (Option<String>, Option<String>) {
-    use std::ffi::c_void;
-    use std::os::windows::ffi::OsStrExt;
-    use windows::core::PCWSTR;
-    use windows::Win32::Storage::FileSystem::{
-        GetFileVersionInfoSizeW, GetFileVersionInfoW, VerQueryValueW,
+/// Picks the family with the most evidence. Returns the runners-up too, since several forks share names.
+fn decide(evidence: &[Evidence]) -> (&'static Family, Confidence, Vec<String>) {
+    let mut totals: BTreeMap<&str, (u32, u32)> = BTreeMap::new();
+    for e in evidence {
+        let t = totals.entry(&e.family).or_default();
+        t.0 += e.weight;
+        t.1 = t.1.max(e.weight);
+    }
+    let mut ranked: Vec<_> = totals.into_iter().collect();
+    ranked.sort_by(|a, b| b.1.cmp(&a.1));
+    let Some((best, (score, strongest))) = ranked.first().copied() else {
+        return (registry().unknown(), Confidence::Low, Vec::new());
     };
-
-    let wide: Vec<u16> = exe_path.as_os_str().encode_wide().chain(Some(0)).collect();
-    unsafe {
-        let mut dummy = 0u32;
-        let size = GetFileVersionInfoSizeW(PCWSTR(wide.as_ptr()), Some(&mut dummy));
-        if size == 0 {
-            return (None, None);
-        }
-        let mut buf = vec![0u8; size as usize];
-        if GetFileVersionInfoW(PCWSTR(wide.as_ptr()), 0, size, buf.as_mut_ptr() as *mut c_void).is_err() {
-            return (None, None);
-        }
-
-        let mut trans_ptr: *mut c_void = std::ptr::null_mut();
-        let mut trans_len = 0u32;
-        let sub_block: Vec<u16> = "\\VarFileInfo\\Translation\0".encode_utf16().collect();
-        let (lang, codepage) = if VerQueryValueW(
-            buf.as_ptr() as *const c_void,
-            PCWSTR(sub_block.as_ptr()),
-            &mut trans_ptr,
-            &mut trans_len,
-        )
-        .as_bool()
-            && trans_len >= 4
-            && !trans_ptr.is_null()
-        {
-            let pair = std::slice::from_raw_parts(trans_ptr as *const u16, 2);
-            (pair[0], pair[1])
-        } else {
-            (0x0409u16, 0x04B0u16)
-        };
-
-        let query_field = |key: &str| -> Option<String> {
-            let q = format!("\\StringFileInfo\\{lang:04X}{codepage:04X}\\{key}\0");
-            let wq: Vec<u16> = q.encode_utf16().collect();
-            let mut ptr: *mut c_void = std::ptr::null_mut();
-            let mut len = 0u32;
-            if VerQueryValueW(
-                buf.as_ptr() as *const c_void,
-                PCWSTR(wq.as_ptr()),
-                &mut ptr,
-                &mut len,
-            )
-            .as_bool()
-                && !ptr.is_null()
-                && len > 1
-            {
-                let units = std::slice::from_raw_parts(ptr as *const u16, len as usize);
-                let end = units.iter().position(|&c| c == 0).unwrap_or(units.len());
-                let s = String::from_utf16_lossy(&units[..end]).trim().to_string();
-                if !s.is_empty() {
-                    return Some(s);
-                }
-            }
-            None
-        };
-
-        let product = query_field("ProductName").or_else(|| query_field("FileDescription"));
-        let version = query_field("FileVersion").or_else(|| query_field("ProductVersion"));
-        (product, version)
-    }
+    let second = ranked.get(1).map(|r| r.1 .0).unwrap_or(0);
+    let margin = score - second;
+    let confidence = if strongest >= 4 && margin >= 3 {
+        Confidence::High
+    } else if strongest >= 3 && margin >= 1 {
+        Confidence::Medium
+    } else {
+        Confidence::Low
+    };
+    let others = ranked.iter().skip(1).filter(|r| score - r.1 .0 < 3).map(|r| r.0.to_string()).collect();
+    let family = if score < 2 && margin == 0 { registry().unknown() } else { registry().family(best).unwrap_or(registry().unknown()) };
+    (family, confidence, others)
 }
 
-fn read_version_tag(root_dir: &Path, family: BuildFamily) -> Option<String> {
-    let build_txt = root_dir.join("BUILD.txt");
-    if let Ok(content) = std::fs::read_to_string(&build_txt) {
-        if let Some(first) = content.lines().next() {
-            let t = first.trim();
-            if !t.is_empty() {
-                return Some(t.to_string());
-            }
-        }
-    }
-    let changelog = root_dir.join("CHANGELOG.md");
-    if family == BuildFamily::Vodka {
-        if let Ok(content) = std::fs::read_to_string(&changelog) {
-            for line in content.lines().take(20) {
-                if line.starts_with("## ") {
-                    return Some(line.trim_start_matches('#').trim().to_string());
-                }
-            }
-        }
-    }
-    None
+fn version_token(text: &str) -> Option<String> {
+    text.split(|c: char| c.is_whitespace() || matches!(c, ',' | '(' | ')' | ';'))
+        .map(|t| t.trim_matches('.'))
+        .find(|t| {
+            let digits = t.trim_start_matches("amd-").trim_start_matches('v');
+            digits.len() >= 3
+                && digits.starts_with(|c: char| c.is_ascii_digit())
+                && digits.contains('.')
+                && digits.split('.').all(|p| p.starts_with(|c: char| c.is_ascii_digit()) && p.len() < 4)
+        })
+        .map(str::to_string)
 }
 
-fn make_build_id(family: BuildFamily, exe_path: &Path) -> String {
-    let norm = exe_path.display().to_string().to_ascii_lowercase();
+/// `VODKA-BUILD-ID:8c65543e1b02-20261211050223;` gives `8c65543e1b02`.
+fn read_stamp(image: Option<&ExeImage>) -> Option<String> {
+    let text = image?.text_after("-BUILD-ID:", 64)?;
+    let id = text.split([';', '-']).next()?;
+    (id.len() >= 7 && id.chars().all(|c| c.is_ascii_hexdigit())).then(|| id.to_string())
+}
+
+fn read_version(root: &Path, build_txt: &str, file_version: Option<&str>) -> Option<String> {
+    let first = build_txt.lines().next().unwrap_or_default();
+    if let Some(v) = version_token(first) {
+        return Some(v);
+    }
+    if let Some(commit) = first.split("commit ").nth(1).and_then(|r| r.split_whitespace().next()) {
+        return Some(format!("commit {commit}"));
+    }
+    let changelog = std::fs::read_to_string(root.join("CHANGELOG.md")).unwrap_or_default();
+    changelog
+        .lines()
+        .take(40)
+        .filter(|l| l.starts_with("## "))
+        .find_map(|l| version_token(&l.replace(['[', ']', '#'], " ")))
+        .or_else(|| file_version.map(str::to_string))
+        .or_else(|| root.file_name().and_then(|n| version_token(&n.to_string_lossy())).filter(|v| v.starts_with('v')))
+}
+
+/// Stable across rescans and corrections: depends only on the executable's name and location.
+fn make_build_id(exe: &Path) -> String {
     let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
-    for b in norm.as_bytes() {
-        hash ^= *b as u64;
-        hash = hash.wrapping_mul(0x100_0000_01b3);
+    for b in exe.display().to_string().to_ascii_lowercase().bytes() {
+        hash = (hash ^ u64::from(b)).wrapping_mul(0x100_0000_01b3);
     }
-    format!("{}-{:08x}", family.portwatch_id_hint(), (hash & 0xffff_ffff) as u32)
+    let stem: String = file_name_lower(exe)
+        .trim_end_matches(".exe")
+        .chars()
+        .map(|c| if c.is_ascii_alphanumeric() || c == '-' { c } else { '-' })
+        .collect();
+    format!("{stem}-{:08x}", hash as u32)
 }
 
-pub fn inspect_runner_exe(exe_path: &Path) -> Option<DetectedBuild> {
-    if !exe_path.is_file() {
-        return None;
-    }
-    let bin_dir = exe_path.parent()?.to_path_buf();
-    let root_dir = if bin_dir
-        .file_name()
-        .and_then(|s| s.to_str())
-        .map(|s| s.eq_ignore_ascii_case("bin"))
-        .unwrap_or(false)
-    {
-        bin_dir.parent().unwrap_or(&bin_dir).to_path_buf()
-    } else {
-        bin_dir.clone()
-    };
+fn existing(p: PathBuf) -> Option<PathBuf> {
+    p.exists().then_some(p)
+}
 
-    let family = detect_build_family(exe_path, &root_dir);
-    let local_app = std::env::var_os("LOCALAPPDATA")
-        .map(PathBuf::from)
-        .unwrap_or_else(std::env::temp_dir);
+fn find_paths(family: &Family, exe: &Path, root: &Path, bin: &Path) -> BuildPaths {
+    let shader_replace = existing(bin.join("shader-replace")).or_else(|| existing(root.join("shader-replace")));
+    let options = existing(root.join("options.ini"));
+    let mut out = BuildPaths { shader_replace, options, ..Default::default() };
 
-    let appdata_sub = match family {
-        BuildFamily::Darner => first_existing_dir(&[local_app.join("darner-ldr"), local_app.join("darner")])
-            .unwrap_or_else(|| local_app.join("darner")),
-        BuildFamily::MiniXs => first_existing_dir(&[local_app.join("victory-minivi"), local_app.join("MiniXS")])
-            .unwrap_or_else(|| local_app.join("victory-minivi")),
-        BuildFamily::Sixmoon => local_app.join("sixmoon"),
-        BuildFamily::ScarlettPort => local_app.join("scarlett"),
-        BuildFamily::Mandy => local_app.join("Leonida").join("d3d12"),
-        BuildFamily::ReVictory => local_app.join("revictory"),
-        BuildFamily::Victory => local_app.join("victory"),
-        _ => local_app.join("larp"),
-    };
-
-    let settings_ini_path = first_existing_file(&[
-        root_dir.join("settings.ini"),
-        bin_dir.join("settings.ini"),
-        root_dir.join("data").join("7952987A").join("settings.ini"),
-        appdata_sub.join("data").join("7952987A").join("settings.ini"),
-        appdata_sub.join("sixmoon-settings.txt"),
-        appdata_sub.join("overlay.txt"),
-    ]);
-
-    let options_ini_path = first_existing_file(&[
-        root_dir.join("options.ini"),
-        bin_dir.join("options.ini"),
-    ]);
-
-    let darner_settings_path = if family == BuildFamily::Darner {
-        first_existing_file(&[
-            appdata_sub.join("darner-settings.txt"),
-            local_app.join("darner").join("darner-settings.txt"),
-            local_app.join("darner-ldr").join("darner-settings.txt"),
-            root_dir.join("darner-settings.txt"),
-        ])
-    } else {
-        None
-    };
-
-    let shader_replace_dir = first_existing_dir(&[
-        bin_dir.join("shader-replace"),
-        root_dir.join("shader-replace"),
-    ]);
-
-    let cache_dir = first_existing_dir(&[
-        root_dir.join("cache"),
-        appdata_sub.join("cache-minixs"),
-        appdata_sub.join("cache-2"),
-        appdata_sub.join("cache"),
-        appdata_sub.join("cache-next"),
-    ]);
-
-    let data_dir = first_existing_dir(&[
-        root_dir.join("data"),
-        appdata_sub.join("data"),
-    ]);
-
-    let logs_dir = first_existing_dir(&[
-        root_dir.join("logs"),
-        bin_dir.join("logs"),
-        appdata_sub.join("logs"),
-    ]);
-
-    let mods_dir = first_existing_dir(&[
-        root_dir.join("mods"),
-        bin_dir.join("mods"),
-        appdata_sub.join("mods"),
-    ]);
-
-    let has_agility_sdk = bin_dir.join("D3D12").join("D3D12Core.dll").is_file()
-        || root_dir.join("D3D12").join("D3D12Core.dll").is_file();
-    let has_dlss = bin_dir.join("dlss").join("nvngx_dlss.dll").is_file()
-        || root_dir.join("dlss").join("nvngx_dlss.dll").is_file()
-        || appdata_sub.join("nvidia-sdk").join("Streamline").is_dir();
-    let has_fsr = bin_dir.join("fsr").join("amd_fidelityfx_upscaler_dx12.dll").is_file()
-        || root_dir.join("fsr").join("amd_fidelityfx_upscaler_dx12.dll").is_file()
-        || appdata_sub.join("amd-fidelityfx").join("amd_fidelityfx_upscaler_dx12.dll").is_file();
-    let has_xess = bin_dir.join("xess").join("libxess_fg.dll").is_file()
-        || root_dir.join("xess").join("libxess_fg.dll").is_file();
-    let has_streamline = bin_dir.join("streamline").join("sl.interposer.dll").is_file()
-        || root_dir.join("streamline").join("sl.interposer.dll").is_file()
-        || appdata_sub.join("nvidia-sdk").join("Streamline").join("bin").join("x64").join("sl.interposer.dll").is_file();
-    let has_optiscaler = bin_dir.join("OptiScaler.ini").is_file()
-        || root_dir.join("OptiScaler.ini").is_file()
-        || bin_dir.join("OptiScaler.dll").is_file();
-    let has_mfg_unlocker = bin_dir.join("mfg").join("MFGUnlocker.dll").is_file()
-        || root_dir.join("mfg").join("MFGUnlocker.dll").is_file()
-        || bin_dir.join("winmm.dll").is_file()
-        || appdata_sub.join("mfg-unlocker").is_dir();
-
-    let supports_shader_replace = matches!(
-        family,
-        BuildFamily::Vodka | BuildFamily::LarpCity | BuildFamily::LarpAmd | BuildFamily::LarpCnf | BuildFamily::MiniXs | BuildFamily::Darner | BuildFamily::Sixmoon
-    );
-    let supports_native_preload = matches!(
-        family,
-        BuildFamily::Vodka | BuildFamily::LarpCity | BuildFamily::LarpAmd | BuildFamily::MiniXs | BuildFamily::Darner | BuildFamily::Sixmoon | BuildFamily::ScarlettPort | BuildFamily::ReVictory | BuildFamily::Victory
-    );
-
-    let folder_hint = root_dir
-        .file_name()
-        .and_then(|s| s.to_str())
-        .unwrap_or("Runner");
-    let is_americas = exe_path
-        .file_name()
-        .and_then(|s| s.to_str())
-        .map(|s| s.eq_ignore_ascii_case("AmericasLauncher.exe"))
-        .unwrap_or(false);
-    let display = if is_americas {
-        "Americas Launcher".to_string()
-    } else if folder_hint.eq_ignore_ascii_case("game") {
-        family.display_name().to_string()
-    } else {
-        format!("{} ({})", family.display_name(), folder_hint)
-    };
-
-    let (pe_product_name, pe_file_version) = read_pe_version_strings(exe_path);
-
-    // Multi-signal identification: never folder name alone.
-    let mut signals: Vec<String> = Vec::new();
-    if let Some(fname) = exe_path.file_name().and_then(|s| s.to_str()) {
-        signals.push(format!("runner executable: {fname}"));
-    }
-    if let Some(ref prod) = pe_product_name {
-        signals.push(format!("PE metadata: {prod}"));
-    }
-    if let Some(ref ver) = pe_file_version {
-        signals.push(format!("PE version: {ver}"));
-    }
-    if root_dir.join("BUILD.txt").is_file() {
-        signals.push("BUILD.txt version marker".to_string());
-    }
-    if root_dir.join("victory.toml").is_file() {
-        signals.push("victory.toml marker".to_string());
-    }
-    if settings_ini_path.is_some() {
-        signals.push("settings.ini present".to_string());
-    }
-    if shader_replace_dir.is_some() {
-        signals.push("shader-replace folder".to_string());
-    }
-    if cache_dir.is_some() {
-        signals.push("cache folder".to_string());
-    }
-    let mut dll_hits = 0usize;
-    for found in [has_agility_sdk, has_dlss, has_fsr, has_xess, has_streamline, has_optiscaler, has_mfg_unlocker] {
-        if found {
-            dll_hits += 1;
+    // A launcher's own configuration is the best source, provided it is about this very executable.
+    if let Some(cfg) = family.launcher_config.as_deref().and_then(expand) {
+        let json: Option<serde_json::Value> = std::fs::read(&cfg).ok().and_then(|b| serde_json::from_slice(&b).ok());
+        let get = |key: &str| {
+            let v = json.as_ref()?.get("paths")?.get(key)?.as_str()?;
+            (!v.is_empty()).then(|| PathBuf::from(v))
+        };
+        let same = get("larpExe").is_some_and(|p| p.display().to_string().eq_ignore_ascii_case(&exe.display().to_string()));
+        if same {
+            out.data = get("dataDir").and_then(existing);
+            out.cache = get("cacheDir").and_then(existing);
+            out.logs = cfg.parent().and_then(|p| existing(p.join("logs")));
+            out.found_by = "the build's launcher".into();
         }
     }
-    if dll_hits > 0 {
-        signals.push(format!("{dll_hits} bundled graphics component(s) detected"));
+    if out.data.is_none() && root.join("data").is_dir() && family.launch != LaunchStyle::Darner {
+        out.data = Some(root.join("data"));
+        out.cache = existing(root.join("cache"));
+        out.found_by = "beside the build".into();
     }
-    if is_americas {
-        signals.push("launcher app: manages Darner/FoxHound/ReVIctory/CNF runners itself".to_string());
+    if out.data.is_none() {
+        let homes: Vec<PathBuf> = family.home.iter().filter_map(|h| expand(h)).filter(|h| h.is_dir()).collect();
+        let home = homes
+            .iter()
+            .find(|h| h.join("data").join(TITLE_ID).join("settings.ini").is_file() || h.join("darner-settings.txt").is_file())
+            .or(homes.first());
+        if let Some(home) = home {
+            out.data = existing(home.join("data"));
+            out.cache = existing(home.join("cache"));
+            out.logs = existing(home.join("logs"));
+            out.settings = existing(home.join("darner-settings.txt"));
+            out.found_by = "the build's default folder".into();
+        }
     }
-    let confidence = if signals.len() >= 3 {
-        "high".to_string()
-    } else if signals.len() >= 2 {
-        "medium".to_string()
-    } else {
-        "low".to_string()
-    };
-    let portwatch_hint = family.portwatch_id_hint();
-    let portwatch_id = if portwatch_hint.is_empty() { None } else { Some(portwatch_hint.to_string()) };
-
-    Some(DetectedBuild {
-        id: make_build_id(family, exe_path),
-        name: display,
-        family,
-        exe_path: exe_path.to_path_buf(),
-        root_dir: root_dir.clone(),
-        bin_dir,
-        version_tag: read_version_tag(&root_dir, family).or_else(|| pe_file_version.clone()),
-        settings_ini_path,
-        options_ini_path,
-        darner_settings_path,
-        shader_replace_dir,
-        cache_dir,
-        data_dir,
-        logs_dir,
-        mods_dir,
-        has_agility_sdk,
-        has_dlss,
-        has_fsr,
-        has_xess,
-        has_streamline,
-        has_optiscaler,
-        has_mfg_unlocker,
-        supports_shader_replace,
-        supports_native_preload,
-        confidence,
-        detection_signals: signals,
-        portwatch_id,
-        manual: false,
-        pe_product_name,
-        pe_file_version,
-    })
+    if out.logs.is_none() {
+        out.logs = existing(root.join("logs"));
+    }
+    if out.settings.is_none() {
+        out.settings = out.data.as_ref().and_then(|d| existing(d.join(TITLE_ID).join("settings.ini")));
+    }
+    if out.data.is_none() && out.settings.is_none() {
+        out.found_by = "not found yet; it appears after the first run".into();
+    }
+    out
 }
 
-const KNOWN_RUNNER_EXES: &[&str] = &[
-    "vodka.exe",
-    "larp.exe",
-    "darner.exe",
-    "victory.exe",
-    "minixs.exe",
-    "minivi.exe",
-    "foxhound.exe",
-    "sixmoon.exe",
-    "scarlettport-runtime.exe",
-    "whiplash.exe",
-    "leonida.exe",
-    "leila.exe",
-    "americaslauncher.exe",
+const COMPONENTS: &[(&str, &str, &[&str])] = &[
+    ("agility", "Direct3D 12 Agility runtime", &["D3D12/D3D12Core.dll"]),
+    ("dlss", "DLSS Super Resolution", &["dlss/nvngx_dlss.dll", "nvngx_dlss.dll"]),
+    ("dlss-rr", "DLSS Ray Reconstruction", &["dlss/nvngx_dlssd.dll", "nvngx_dlssd.dll"]),
+    ("dlss-fg", "DLSS Frame Generation", &["streamline/nvngx_dlssg.dll", "dlss/nvngx_dlssg.dll"]),
+    ("streamline", "NVIDIA Streamline", &["streamline/sl.interposer.dll", "sl.interposer.dll"]),
+    ("fsr", "FSR upscaler", &["fsr/amd_fidelityfx_upscaler_dx12.dll"]),
+    ("fsr-fg", "FSR frame generation", &["fsr/amd_fidelityfx_framegeneration_dx12.dll"]),
+    ("xess", "XeSS upscaler", &["xess/libxess.dll"]),
+    ("xess-fg", "XeSS frame generation", &["xess/libxess_fg.dll"]),
+    ("mfg", "MFG Unlocker", &["mfg/MFGUnlocker.dll"]),
+    ("optiscaler", "OptiScaler", &["OptiScaler.dll"]),
 ];
 
-/// Scans only the supplied root directories without touching host system directories.
-pub fn discover_in_roots(roots: &[PathBuf]) -> DiscoveryReport {
-    let mut seen_games = HashSet::new();
-    let mut seen_exes = HashSet::new();
-    let mut games = Vec::new();
-    let mut builds = Vec::new();
+fn find_components(bin: &Path, root: &Path) -> Vec<Component> {
+    let mut out = Vec::new();
+    for (id, label, rels) in COMPONENTS {
+        let hit = rels.iter().flat_map(|r| [bin.join(r), root.join(r)]).find(|p| p.is_file());
+        if let Some(path) = hit {
+            let version = read_pe_version_strings(&path).1.map(|v| v.replace(',', ".").replace(' ', ""));
+            out.push(Component { id: (*id).into(), label: (*label).into(), path, version });
+        }
+    }
+    out
+}
 
+pub fn inspect_runner_exe(exe: &Path, correction: Option<&BuildOverride>) -> Option<DetectedBuild> {
+    if !exe.is_file() {
+        return None;
+    }
+    let bin_dir = exe.parent()?.to_path_buf();
+    let root_dir = if file_name_lower(&bin_dir) == "bin" { bin_dir.parent()?.to_path_buf() } else { bin_dir.clone() };
+    let build_txt = std::fs::read_to_string(root_dir.join("BUILD.txt")).unwrap_or_default();
+    let image = read_exe(exe);
+    let (product, file_version) = read_pe_version_strings(exe);
+    let mut evidence = gather_evidence(exe, &root_dir, image.as_deref(), &build_txt.to_lowercase(), product.as_deref());
+    evidence.sort_by(|a, b| b.weight.cmp(&a.weight));
+    let (mut family, mut confidence, alternatives) = decide(&evidence);
+    if let Some(chosen) = correction.filter(|c| c.confirmed).and_then(|c| c.family.as_deref()).and_then(|f| registry().family(f)) {
+        family = chosen;
+        confidence = Confidence::Confirmed;
+    }
+    let portwatch_id = match correction.and_then(|c| c.portwatch_id.clone()) {
+        Some(id) if id.is_empty() => None,
+        Some(id) => Some(id),
+        None => family.portwatch.clone(),
+    };
+    let variables = image
+        .as_deref()
+        .map(|i| i.variables(registry().probe_variables.iter().map(String::as_str)))
+        .unwrap_or_default();
+    let folder = root_dir.file_name().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
+    let name = if family.id == "unknown" { format!("{} ({folder})", file_name_lower(exe)) } else { family.name.clone() };
+    Some(DetectedBuild {
+        id: make_build_id(exe),
+        name,
+        family: family.id.clone(),
+        family_name: family.name.clone(),
+        launch: family.launch,
+        build_stamp: read_stamp(image.as_deref()),
+        version: read_version(&root_dir, &build_txt, file_version.as_deref()),
+        paths: find_paths(family, exe, &root_dir, &bin_dir),
+        components: find_components(&bin_dir, &root_dir),
+        exe_path: exe.to_path_buf(),
+        root_dir,
+        bin_dir,
+        confidence,
+        evidence,
+        alternatives,
+        portwatch_id,
+        repo: family.repo.clone(),
+        vendors: family.vendors.clone(),
+        note: family.note.clone(),
+        variables,
+    })
+}
+
+/// Folders that hold thousands of files and never a build.
+const SKIP: &[&str] = &["node_modules", ".git", "target", "pack", "cache", "shaders", "pipelines", "webview", "saves", "appdata"];
+
+/// Scans only the given folders, five levels deep, without following links.
+pub fn discover_in_roots(roots: &[PathBuf], corrections: &BTreeMap<String, BuildOverride>) -> DiscoveryReport {
+    let mut report = DiscoveryReport::default();
+    let mut seen = HashSet::new();
     for root in roots {
         if !root.is_dir() {
+            report.missing_roots.push(root.clone());
             continue;
         }
+        report.scanned_roots.push(root.clone());
         for entry in WalkDir::new(root)
-            .max_depth(4)
+            .max_depth(5)
             .follow_links(false)
             .into_iter()
-            .filter_map(|e| e.ok())
+            .filter_entry(|e| e.depth() == 0 || !e.file_type().is_dir() || !SKIP.contains(&e.file_name().to_string_lossy().to_lowercase().as_str()))
+            .flatten()
         {
             if !entry.file_type().is_file() {
                 continue;
             }
             let path = entry.path();
-            let Some(fname) = path.file_name().and_then(|s| s.to_str()) else {
+            let name = file_name_lower(path);
+            let is_game = name == GAME_EXE;
+            if !is_game && !registry().knows_exe(&name) {
                 continue;
-            };
-            let lower = fname.to_ascii_lowercase();
-            if lower == "game_scarlett_master.exe" {
-                if let Some(parent) = path.parent() {
-                    let norm = parent.display().to_string().to_ascii_lowercase();
-                    if seen_games.insert(norm) {
-                        if let Some(game) = inspect_game_dir(parent) {
-                            games.push(game);
-                        }
-                    }
-                }
-            } else if KNOWN_RUNNER_EXES.contains(&lower.as_str()) {
-                let norm = path.display().to_string().to_ascii_lowercase();
-                if seen_exes.insert(norm) {
-                    if let Some(build) = inspect_runner_exe(path) {
-                        builds.push(build);
-                    }
-                }
+            }
+            if !seen.insert(path.display().to_string().to_lowercase()) {
+                continue;
+            }
+            if is_game {
+                report.games.extend(path.parent().and_then(inspect_game_dir));
+            } else {
+                report.builds.extend(inspect_runner_exe(path, corrections.get(&make_build_id(path))));
             }
         }
     }
-
-    DiscoveryReport {
-        games,
-        builds,
-        scanned_roots: roots.to_vec(),
+    report.builds.sort_by(|a, b| b.confidence.cmp(&a.confidence).then_with(|| a.name.cmp(&b.name)).then_with(|| a.id.cmp(&b.id)));
+    report.games.sort_by_key(|g| g.issues.len());
+    // Tell same-named builds apart by folder, or by full path when even the folder matches.
+    for label in [|b: &DetectedBuild| b.root_dir.file_name().unwrap_or_default().to_string_lossy().into_owned(), |b: &DetectedBuild| b.root_dir.display().to_string()] {
+        let names: Vec<String> = report.builds.iter().map(|b| b.name.clone()).collect();
+        for b in &mut report.builds {
+            if names.iter().filter(|n| **n == b.name).count() > 1 {
+                b.name = format!("{} ({})", b.name.split(" (").next().unwrap_or_default(), label(b));
+            }
+        }
     }
+    report
 }
 
-/// Scans standard locations and user-provided search roots to locate GTA 6 dumps & runners.
-pub fn discover_workspace(extra_roots: &[PathBuf]) -> DiscoveryReport {
-    let mut roots = Vec::new();
-    let local_app = std::env::var_os("LOCALAPPDATA").map(PathBuf::from);
-    let user_profile = std::env::var_os("USERPROFILE").map(PathBuf::from);
-
-    for p in extra_roots {
-        if p.is_dir() && !roots.contains(p) {
-            roots.push(p.clone());
-        }
+/// Well-known folders on this PC, plus the user's own.
+pub fn default_roots() -> Vec<PathBuf> {
+    let mut roots: Vec<PathBuf> = ["C:\\GTA6", "D:\\GTA6", "C:\\Games", "D:\\Games"].iter().map(PathBuf::from).collect();
+    for t in ["%USERPROFILE%\\Desktop", "%USERPROFILE%\\Downloads", "%LOCALAPPDATA%\\minivi-launcher\\builds", "%LOCALAPPDATA%\\AmericasLauncher", "%LOCALAPPDATA%\\vi-tweaks-build"] {
+        roots.extend(expand(t));
     }
-    for default_root in [
-        PathBuf::from(r"C:\GTA6"),
-        PathBuf::from(r"C:\Games"),
-        PathBuf::from(r"D:\Games"),
-        PathBuf::from(r"D:\GTA6"),
-    ] {
-        if default_root.is_dir() && !roots.contains(&default_root) {
-            roots.push(default_root);
-        }
-    }
-    if let Some(ref up) = user_profile {
-        for sub in ["Desktop", "Downloads"] {
-            let candidate = up.join(sub);
-            if candidate.is_dir() && !roots.contains(&candidate) {
-                roots.push(candidate);
+    // Packaged builds usually sit directly in LocalAppData under their own name.
+    if let Some(local) = expand("%LOCALAPPDATA%") {
+        for entry in std::fs::read_dir(local).into_iter().flatten().flatten() {
+            let name = entry.file_name().to_string_lossy().to_lowercase();
+            let known = ["larp", "victory", "darner", "vodka", "minixs", "minivi", "sixmoon", "scarlett", "leonida", "kestrel"];
+            if entry.path().is_dir() && known.iter().any(|k| name.contains(k)) && !roots.contains(&entry.path()) {
+                roots.push(entry.path());
             }
         }
     }
-    if let Some(ref la) = local_app {
-        for sub in [
-            "CNF-Larp",
-            "CNF-Larp-Community",
-            "CNF-Larp-AMD",
-            "larp",
-            "darner",
-            "darner-ldr",
-            "victory",
-            "victory-minivi",
-            "sixmoon",
-            "scarlett",
-            "Leonida",
-            "revictory",
-            "MiniXS",
-            "VIctoryBogdy",
-            "AmericasLauncher",
-            "americas-launcher",
-            "Leila",
-        ] {
-            let candidate = la.join(sub);
-            if candidate.is_dir() && !roots.contains(&candidate) {
-                roots.push(candidate);
-            }
+    roots.retain(|r| r.is_dir());
+    roots
+}
+
+pub fn discover_workspace(extra: &[PathBuf], corrections: &BTreeMap<String, BuildOverride>) -> DiscoveryReport {
+    let mut roots: Vec<PathBuf> = Vec::new();
+    for r in extra.iter().cloned().chain(default_roots()) {
+        if !roots.iter().any(|x| x.display().to_string().eq_ignore_ascii_case(&r.display().to_string())) {
+            roots.push(r);
         }
     }
-
-    discover_in_roots(&roots)
+    discover_in_roots(&roots, corrections)
 }
 
 #[cfg(test)]
@@ -701,37 +496,77 @@ mod tests {
     use super::*;
     use tempfile::tempdir;
 
+    fn write(p: PathBuf, bytes: &[u8]) {
+        std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+        std::fs::write(p, bytes).unwrap();
+    }
+
     #[test]
-    fn discovers_mock_game_and_runners() {
-        let dir = tempdir().unwrap();
-        let game = dir.path().join("game");
-        std::fs::create_dir_all(game.join("pack")).unwrap();
-        std::fs::create_dir_all(game.join("data/ttdb/graphics")).unwrap();
-        std::fs::write(game.join("game_scarlett_master.exe"), b"MZ").unwrap();
-        std::fs::write(game.join("data/ttdb/graphics/ttdb_graphics.ttpf"), b"123").unwrap();
-        std::fs::write(game.join("darner.exe"), b"MZ").unwrap();
+    fn contents_beat_a_misleading_folder_name() {
+        let d = tempdir().unwrap();
+        let root = d.path().join("larp-amd");
+        write(root.join("bin/larp.exe"), b"MZ..LarpCity (github.com/larpcity/larp): larp build ..LARP_HDRon");
+        write(root.join("BUILD.txt"), b"LarpCity v1.3.0 - Windows NVIDIA\n");
+        let r = discover_in_roots(&[d.path().to_path_buf()], &Default::default());
+        let b = &r.builds[0];
+        assert_eq!(b.family, "larpcity");
+        assert_eq!(b.confidence, Confidence::High);
+        assert_eq!(b.version.as_deref(), Some("v1.3.0"));
+        assert!(b.reads("LARP_HDR") && !b.reads("LARP_HDR_MAX_NITS"));
+        assert_eq!(b.root_dir, root);
+    }
 
-        let vodka = dir.path().join("vodka-win64");
-        std::fs::create_dir_all(vodka.join("shader-replace")).unwrap();
-        std::fs::create_dir_all(vodka.join("mfg")).unwrap();
-        std::fs::write(vodka.join("vodka.exe"), b"MZ").unwrap();
-        std::fs::write(vodka.join("mfg/MFGUnlocker.dll"), b"MZ").unwrap();
+    #[test]
+    fn shared_name_without_proof_stays_low() {
+        let d = tempdir().unwrap();
+        write(d.path().join("thing/larp.exe"), b"MZ");
+        write(d.path().join("other/victory.exe"), b"MZ");
+        let r = discover_in_roots(&[d.path().to_path_buf()], &Default::default());
+        assert_eq!(r.builds.len(), 2);
+        assert!(r.builds.iter().all(|b| b.confidence == Confidence::Low));
+        assert!(r.builds.iter().all(|b| b.family == "unknown" && b.launch == LaunchStyle::None));
+    }
 
-        let sixmoon = dir.path().join("sixmoon");
-        std::fs::create_dir_all(&sixmoon).unwrap();
-        std::fs::write(sixmoon.join("sixmoon.exe"), b"MZ").unwrap();
+    #[test]
+    fn user_correction_wins_and_keeps_the_id() {
+        let d = tempdir().unwrap();
+        let exe = d.path().join("thing/larp.exe");
+        write(exe.clone(), b"MZ");
+        let before = inspect_runner_exe(&exe, None).unwrap();
+        let fix = BuildOverride { family: Some("cnf-larp".into()), portwatch_id: None, confirmed: true };
+        let after = inspect_runner_exe(&exe, Some(&fix)).unwrap();
+        assert_eq!(after.id, before.id);
+        assert_eq!((after.family.as_str(), after.confidence), ("cnf-larp", Confidence::Confirmed));
+    }
 
-        let scarlett = dir.path().join("scarlettport/runtime");
-        std::fs::create_dir_all(&scarlett).unwrap();
-        std::fs::write(scarlett.join("ScarlettPort-Runtime.exe"), b"MZ").unwrap();
+    #[test]
+    fn data_beside_the_build_is_found() {
+        let d = tempdir().unwrap();
+        write(d.path().join("b/bin/larp.exe"), b"MZ");
+        write(d.path().join("b/BUILD.txt"), b"larp.exe built 2026; checkout at commit 67a25de with 0 files");
+        write(d.path().join("b/data/7952987A/settings.ini"), b"[picture]\n");
+        let r = discover_in_roots(&[d.path().to_path_buf()], &Default::default());
+        let b = &r.builds[0];
+        assert_eq!(b.family, "cnf-larp");
+        assert_eq!(b.version.as_deref(), Some("commit 67a25de"));
+        assert!(b.paths.settings.as_ref().unwrap().ends_with("b/data/7952987A/settings.ini"));
+    }
 
-        let report = discover_in_roots(&[dir.path().to_path_buf()]);
-        assert_eq!(report.games.len(), 1);
-        assert!(report.games[0].issues.is_empty());
-        assert_eq!(report.builds.len(), 4);
-        assert!(report.builds.iter().any(|b| b.family == BuildFamily::Vodka && b.has_mfg_unlocker));
-        assert!(report.builds.iter().any(|b| b.family == BuildFamily::Darner && b.supports_native_preload));
-        assert!(report.builds.iter().any(|b| b.family == BuildFamily::Sixmoon && b.supports_native_preload));
-        assert!(report.builds.iter().any(|b| b.family == BuildFamily::ScarlettPort));
+    #[test]
+    fn damaged_game_folder_reports_issues() {
+        let d = tempdir().unwrap();
+        write(d.path().join("game").join(GAME_EXE), b"MZ");
+        write(d.path().join("game/x.rpf"), b"");
+        let r = discover_in_roots(&[d.path().to_path_buf(), d.path().join("nope")], &Default::default());
+        assert_eq!(r.games.len(), 1);
+        assert_eq!(r.games[0].issues.len(), 3);
+        assert_eq!(r.missing_roots.len(), 1);
+    }
+
+    #[test]
+    fn version_tokens() {
+        assert_eq!(version_token("tag amd-4.6.1, commit").as_deref(), Some("amd-4.6.1"));
+        assert_eq!(version_token("larp.exe built 2026-12-05 18:12:45"), None);
+        assert_eq!(version_token("0.6.0 - 2026-12-11").as_deref(), Some("0.6.0"));
     }
 }

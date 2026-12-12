@@ -40,41 +40,6 @@ impl GpuVendor {
     }
 }
 
-#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
-pub enum VramTier {
-    /// <= 9.0 GiB dedicated VRAM (e.g., RTX 3070 Ti 8 GB, RX 6600 8 GB)
-    Tier8Gb,
-    /// 9.1 - 11.0 GiB dedicated VRAM (e.g., RTX 3080 10 GB, RX 6700 XT 12 GB-class cards report ~12k)
-    Tier10Gb,
-    /// 11.1 - 14.0 GiB dedicated VRAM (e.g., RTX 3060 12 GB, RTX 4070 12 GB)
-    Tier12Gb,
-    /// > 14.0 GiB dedicated VRAM (e.g., RTX 4080/4090, RX 7900/9070 XT)
-    Tier16GbPlus,
-}
-
-impl VramTier {
-    pub fn from_vram_mb(vram_mb: u64) -> Self {
-        if vram_mb <= 9216 {
-            Self::Tier8Gb
-        } else if vram_mb <= 11264 {
-            Self::Tier10Gb
-        } else if vram_mb <= 14336 {
-            Self::Tier12Gb
-        } else {
-            Self::Tier16GbPlus
-        }
-    }
-
-    pub fn label(&self) -> &'static str {
-        match self {
-            Self::Tier8Gb => "8 GB Class (Series S / Tight VRAM)",
-            Self::Tier10Gb => "10 GB Class (Balanced, watchdog streaming)",
-            Self::Tier12Gb => "12 GB Class (Balanced Series X)",
-            Self::Tier16GbPlus => "16 GB+ Class (Full Series X / High RT)",
-        }
-    }
-}
-
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct GpuInfo {
     pub index: u32,
@@ -82,9 +47,10 @@ pub struct GpuInfo {
     pub vendor: GpuVendor,
     pub vendor_id: u32,
     pub device_id: u32,
+    /// Adapter id as performance counters spell it.
+    pub luid: String,
     pub dedicated_vram_mb: u64,
     pub shared_system_mb: u64,
-    pub vram_tier: VramTier,
     pub supports_dx12_2: bool,
     pub supports_mesh_shaders: bool,
     pub supports_dxr_1_1: bool,
@@ -162,24 +128,24 @@ fn infer_gpu_architecture(vendor: GpuVendor, name: &str) -> String {
     match vendor {
         GpuVendor::Nvidia => {
             if u.contains("RTX 50") {
-                "NVIDIA Blackwell (PCI heuristic)".into()
+                "NVIDIA Blackwell".into()
             } else if u.contains("RTX 40") {
-                "NVIDIA Ada Lovelace (PCI heuristic)".into()
+                "NVIDIA Ada Lovelace".into()
             } else if u.contains("RTX 30") {
-                "NVIDIA Ampere (PCI heuristic)".into()
+                "NVIDIA Ampere".into()
             } else if u.contains("RTX 20") || u.contains("GTX 16") {
-                "NVIDIA Turing (PCI heuristic)".into()
+                "NVIDIA Turing".into()
             } else {
                 "NVIDIA GeForce".into()
             }
         }
         GpuVendor::Amd => {
             if u.contains("RX 90") {
-                "AMD RDNA 4 (PCI heuristic)".into()
+                "AMD RDNA 4".into()
             } else if u.contains("RX 7") {
-                "AMD RDNA 3 (PCI heuristic)".into()
+                "AMD RDNA 3".into()
             } else if u.contains("RX 6") {
-                "AMD RDNA 2 (PCI heuristic)".into()
+                "AMD RDNA 2".into()
             } else {
                 "AMD Radeon".into()
             }
@@ -374,9 +340,9 @@ pub fn probe_hardware() -> Result<HardwareReport> {
                         vendor,
                         vendor_id: desc.VendorId,
                         device_id: desc.DeviceId,
+                        luid: format!("luid_0x{:08X}_0x{:08X}", desc.AdapterLuid.HighPart, desc.AdapterLuid.LowPart),
                         dedicated_vram_mb: vram_mb,
                         shared_system_mb: shared_mb,
-                        vram_tier: VramTier::from_vram_mb(vram_mb),
                         supports_dx12_2: dx12_2,
                         supports_mesh_shaders: mesh,
                         supports_dxr_1_1: dxr11,
@@ -384,8 +350,6 @@ pub fn probe_hardware() -> Result<HardwareReport> {
                         driver_version: driver_version_for(desc.VendorId, desc.DeviceId),
                         architecture_hint: arch,
                     });
-                } else if !is_new_hw {
-                    // Still check outputs on duplicate enumeration handle if any
                 }
             }
 
@@ -409,7 +373,7 @@ pub fn probe_hardware() -> Result<HardwareReport> {
                         {
                             devmode.dmDisplayFrequency
                         } else {
-                            60
+                            0
                         };
                         let disp_idx = displays.len() as u32;
                         let (cs_label, hdr_active, scrgb_active) =
@@ -471,15 +435,6 @@ pub fn probe_hardware() -> Result<HardwareReport> {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn vram_tier_classification_matches_hardware_bands() {
-        assert_eq!(VramTier::from_vram_mb(8192), VramTier::Tier8Gb);
-        assert_eq!(VramTier::from_vram_mb(8019), VramTier::Tier8Gb);
-        assert_eq!(VramTier::from_vram_mb(10240), VramTier::Tier10Gb);
-        assert_eq!(VramTier::from_vram_mb(12288), VramTier::Tier12Gb);
-        assert_eq!(VramTier::from_vram_mb(16384), VramTier::Tier16GbPlus);
-    }
 
     #[test]
     fn probe_hardware_succeeds_on_host() {

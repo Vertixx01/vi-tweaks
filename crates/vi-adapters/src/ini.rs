@@ -1,149 +1,121 @@
-use anyhow::{Context, Result};
-use std::path::Path;
+//! Edits `key = value` files in place. Comments, order, line endings and the byte-order mark all survive.
 
-/// Comment-preserving INI & key-value editor supporting `;` and `#` comments,
-/// optional `[section]` headers, and `key = value` or `KEY=VALUE` formatting.
 #[derive(Debug, Clone)]
 pub struct SectionedIni {
     lines: Vec<String>,
-    equals_spaced: bool,
+    newline: &'static str,
+    bom: bool,
+    ends_with_newline: bool,
+    spaced: bool,
+}
+
+fn header(line: &str) -> Option<&str> {
+    line.trim().strip_prefix('[')?.strip_suffix(']').map(str::trim)
+}
+
+fn key_value(line: &str) -> Option<(&str, &str)> {
+    let t = line.trim();
+    if t.is_empty() || t.starts_with([';', '#', '[']) {
+        return None;
+    }
+    let (key, value) = t.split_once('=')?;
+    Some((key.trim(), value.split([';', '#']).next().unwrap_or_default().trim()))
 }
 
 impl SectionedIni {
-    pub fn parse(raw: &str, equals_spaced: bool) -> Self {
-        let lines = raw.lines().map(|l| l.to_string()).collect();
+    pub fn parse(raw: &str) -> Self {
+        let bom = raw.starts_with('\u{feff}');
+        let raw = raw.trim_start_matches('\u{feff}');
+        let lines: Vec<String> = raw.lines().map(str::to_string).collect();
+        // Follow whichever style the file already uses for `key = value`.
+        let sample = lines.iter().find(|l| key_value(l).is_some());
         Self {
+            newline: if raw.contains("\r\n") { "\r\n" } else { "\n" },
+            bom,
+            ends_with_newline: raw.is_empty() || raw.ends_with('\n'),
+            spaced: sample.is_none_or(|l| l.contains(" =")),
             lines,
-            equals_spaced,
         }
     }
 
-    pub fn load(path: &Path, equals_spaced: bool) -> Result<Self> {
-        if !path.exists() {
-            return Ok(Self {
-                lines: Vec::new(),
-                equals_spaced,
-            });
+    pub fn to_text(&self) -> String {
+        let mut out = String::new();
+        if self.bom {
+            out.push('\u{feff}');
         }
-        let raw = std::fs::read_to_string(path)
-            .with_context(|| format!("failed reading INI {}", path.display()))?;
-        Ok(Self::parse(&raw, equals_spaced))
+        out.push_str(&self.lines.join(self.newline));
+        if self.ends_with_newline && !self.lines.is_empty() {
+            out.push_str(self.newline);
+        }
+        out
     }
 
-    pub fn save(&self, path: &Path) -> Result<()> {
-        if let Some(parent) = path.parent() {
-            std::fs::create_dir_all(parent)?;
-        }
-        let mut out = self.lines.join("\r\n");
-        if !out.is_empty() {
-            out.push_str("\r\n");
-        }
-        let tmp = path.with_extension("tmp");
-        std::fs::write(&tmp, out)?;
-        std::fs::rename(&tmp, path)?;
-        Ok(())
-    }
-
-    fn parse_section_header(trimmed: &str) -> Option<&str> {
-        if trimmed.starts_with('[') && trimmed.ends_with(']') && trimmed.len() >= 2 {
-            Some(trimmed[1..trimmed.len() - 1].trim())
-        } else {
-            None
-        }
-    }
-
-    fn split_kv(line: &str) -> Option<(&str, &str)> {
-        let trimmed = line.trim();
-        if trimmed.is_empty()
-            || trimmed.starts_with(';')
-            || trimmed.starts_with('#')
-            || trimmed.starts_with('[')
-        {
-            return None;
-        }
-        let eq = line.find('=')?;
-        let key = line[..eq].trim();
-        let val_part = &line[eq + 1..];
-        let val = val_part
-            .split([';', '#'])
-            .next()
-            .unwrap_or("")
-            .trim();
-        Some((key, val))
-    }
-
-    pub fn get(&self, section: Option<&str>, key: &str) -> Option<String> {
-        let mut current_sec: Option<String> = None;
+    /// Every entry as (section, key, value).
+    pub fn entries(&self) -> Vec<(Option<String>, String, String)> {
+        let mut section = None;
+        let mut out = Vec::new();
         for line in &self.lines {
-            let trimmed = line.trim();
-            if let Some(sec) = Self::parse_section_header(trimmed) {
-                current_sec = Some(sec.to_ascii_lowercase());
+            if let Some(h) = header(line) {
+                section = Some(h.to_string());
+            } else if let Some((k, v)) = key_value(line) {
+                out.push((section.clone(), k.to_string(), v.to_string()));
+            }
+        }
+        out
+    }
+
+    /// `section: None` means the part before any header.
+    fn find(&self, section: Option<&str>, key: &str) -> Option<usize> {
+        let mut current: Option<&str> = None;
+        for (i, line) in self.lines.iter().enumerate() {
+            if let Some(h) = header(line) {
+                current = Some(h);
                 continue;
             }
-            if let Some(target_sec) = section {
-                if current_sec.as_deref() != Some(&target_sec.to_ascii_lowercase()) {
-                    continue;
-                }
-            }
-            if let Some((k, v)) = Self::split_kv(line) {
-                if k.eq_ignore_ascii_case(key) {
-                    return Some(v.to_string());
-                }
+            let here = match (section, current) {
+                (Some(a), Some(b)) => a.eq_ignore_ascii_case(b),
+                (None, None) => true,
+                _ => false,
+            };
+            if here && key_value(line).is_some_and(|(k, _)| k.eq_ignore_ascii_case(key)) {
+                return Some(i);
             }
         }
         None
     }
 
+    pub fn get(&self, section: Option<&str>, key: &str) -> Option<String> {
+        self.find(section, key).and_then(|i| key_value(&self.lines[i])).map(|(_, v)| v.to_string())
+    }
+
     pub fn set(&mut self, section: Option<&str>, key: &str, value: &str) {
-        let formatted = if self.equals_spaced {
-            format!("{key} = {value}")
-        } else {
-            format!("{key}={value}")
-        };
-
-        let mut current_sec: Option<String> = None;
-        let mut section_end_idx: Option<usize> = None;
-        let mut found_section = section.is_none();
-
-        for (idx, line) in self.lines.iter_mut().enumerate() {
-            let trimmed = line.trim();
-            if let Some(sec) = Self::parse_section_header(trimmed) {
-                if let Some(target) = section {
-                    if current_sec.as_deref() == Some(&target.to_ascii_lowercase()) {
-                        section_end_idx = Some(idx);
-                    }
-                    if sec.eq_ignore_ascii_case(target) {
-                        found_section = true;
-                    }
-                }
-                current_sec = Some(sec.to_ascii_lowercase());
-                continue;
-            }
-
-            let in_target = match section {
-                Some(target) => current_sec.as_deref() == Some(&target.to_ascii_lowercase()),
-                None => true,
-            };
-            if in_target {
-                if let Some((k, _)) = Self::split_kv(line) {
-                    if k.eq_ignore_ascii_case(key) {
-                        *line = formatted;
-                        return;
-                    }
-                }
-            }
+        let line = if self.spaced { format!("{key} = {value}") } else { format!("{key}={value}") };
+        if let Some(i) = self.find(section, key) {
+            self.lines[i] = line;
+            return;
         }
-
-        if let Some(insert_at) = section_end_idx {
-            self.lines.insert(insert_at, formatted);
-        } else if found_section {
-            self.lines.push(formatted);
-        } else if let Some(sec) = section {
-            if !self.lines.is_empty() && !self.lines.last().unwrap().is_empty() {
-                self.lines.push(String::new());
+        let end_of = |from: usize, lines: &[String]| {
+            let stop = lines[from..].iter().position(|l| header(l).is_some()).map_or(lines.len(), |p| from + p);
+            // Stay above the blank lines that separate sections.
+            (from..stop).rev().find(|&i| !lines[i].trim().is_empty()).map_or(from, |i| i + 1)
+        };
+        match section {
+            None => {
+                let at = end_of(0, &self.lines);
+                self.lines.insert(at, line);
             }
-            self.lines.push(format!("[{sec}]"));
-            self.lines.push(formatted);
+            Some(s) => {
+                if let Some(h) = self.lines.iter().position(|l| header(l).is_some_and(|x| x.eq_ignore_ascii_case(s))) {
+                    let at = end_of(h + 1, &self.lines);
+                    self.lines.insert(at, line);
+                } else {
+                    if self.lines.last().is_some_and(|l| !l.trim().is_empty()) {
+                        self.lines.push(String::new());
+                    }
+                    self.lines.push(format!("[{s}]"));
+                    self.lines.push(line);
+                }
+            }
         }
     }
 }
@@ -153,28 +125,31 @@ mod tests {
     use super::*;
 
     #[test]
-    fn preserves_comments_and_updates_keys() {
-        let sample = "; header comment\n[picture]\n; fps comment\nframe_rate = 30\nupscaler = off\n\n[layer]\nkeep_graphics_pipelines = default\n";
-        let mut ini = SectionedIni::parse(sample, true);
+    fn editing_one_value_leaves_every_other_byte_alone() {
+        let raw = "\u{feff}; head\r\n[picture]\r\n; fps\r\nframe_rate = 30\r\nupscaler = off\r\n\r\n[layer]\r\nkeep = default\r\n";
+        let mut ini = SectionedIni::parse(raw);
+        assert_eq!(ini.to_text(), raw);
         ini.set(Some("picture"), "frame_rate", "60");
-        ini.set(Some("picture"), "hdr", "1");
-        ini.set(Some("layer"), "keep_graphics_pipelines", "off");
-
-        assert_eq!(ini.get(Some("picture"), "frame_rate").as_deref(), Some("60"));
-        assert_eq!(ini.get(Some("picture"), "hdr").as_deref(), Some("1"));
-        assert_eq!(ini.get(Some("layer"), "keep_graphics_pipelines").as_deref(), Some("off"));
-        assert!(ini.lines.iter().any(|l| l == "; header comment"));
-        assert!(ini.lines.iter().any(|l| l == "; fps comment"));
+        assert_eq!(ini.to_text(), raw.replace("frame_rate = 30", "frame_rate = 60"));
+        ini.set(Some("picture"), "hdr", "on");
+        assert!(ini.to_text().contains("upscaler = off\r\nhdr = on\r\n\r\n[layer]"));
+        ini.set(Some("new"), "a", "b");
+        assert!(ini.to_text().ends_with("keep = default\r\n\r\n[new]\r\na = b\r\n"));
     }
 
     #[test]
-    fn handles_darner_unsectioned_settings() {
-        let sample = "# Darner F1\nDARNER_MENU_CONSOLE=series-s\nDARNER_MENU_FPS=60\n";
-        let mut ini = SectionedIni::parse(sample, false);
+    fn plain_files_keep_their_style() {
+        let mut ini = SectionedIni::parse("# Darner F1\nDARNER_MENU_FPS=60\n");
         ini.set(None, "DARNER_MENU_FPS", "120");
         ini.set(None, "DARNER_HDR", "1");
-        assert_eq!(ini.get(None, "DARNER_MENU_FPS").as_deref(), Some("120"));
-        assert_eq!(ini.get(None, "DARNER_HDR").as_deref(), Some("1"));
-        assert!(ini.lines[0].starts_with("# Darner"));
+        assert_eq!(ini.to_text(), "# Darner F1\nDARNER_MENU_FPS=120\nDARNER_HDR=1\n");
+        assert_eq!(SectionedIni::parse("").to_text(), "");
+    }
+
+    #[test]
+    fn same_key_in_two_sections_stays_apart() {
+        let ini = SectionedIni::parse("[a]\nx = 1\n[b]\nx = 2\n");
+        assert_eq!(ini.get(Some("b"), "x").as_deref(), Some("2"));
+        assert_eq!(ini.get(None, "x"), None);
     }
 }

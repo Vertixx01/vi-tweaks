@@ -68,7 +68,7 @@ pub fn find_game_windows(pids: &[u32]) -> Vec<GameWindowInfo> {
         }
         let mut pid = 0u32;
         GetWindowThreadProcessId(hwnd, Some(&mut pid));
-        if !ctx.pids.is_empty() && !ctx.pids.contains(&pid) {
+        if !ctx.pids.contains(&pid) {
             return BOOL(1);
         }
 
@@ -109,6 +109,9 @@ pub fn find_game_windows(pids: &[u32]) -> Vec<GameWindowInfo> {
         BOOL(1)
     }
 
+    if pids.is_empty() {
+        return Vec::new();
+    }
     let mut ctx = SearchCtx {
         pids,
         found: Vec::new(),
@@ -209,4 +212,22 @@ pub fn restore_bordered(hwnd_raw: isize) -> Result<()> {
         )?;
     }
     Ok(())
+}
+
+/// Asks a program to close, as its X button would. Returns false when it has no window to ask.
+pub fn request_close(pid: u32) -> bool {
+    use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
+    use windows::Win32::UI::WindowsAndMessaging::{PostMessageW, WM_CLOSE};
+    let windows = find_game_windows(&[pid]);
+    windows.iter().filter(|w| unsafe { PostMessageW(HWND(w.hwnd as *mut _), WM_CLOSE, WPARAM(0), LPARAM(0)).is_ok() }).count() > 0
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn no_processes_means_no_windows() {
+        assert!(find_game_windows(&[]).is_empty());
+    }
 }

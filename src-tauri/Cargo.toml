@@ -14,12 +14,17 @@ serde.workspace = true
 serde_json.workspace = true
 tauri = { version = "2", features = [] }
 tauri-plugin-dialog = "2"
-tauri-plugin-shell = "2"
 tokio.workspace = true
 tracing.workspace = true
 tracing-subscriber.workspace = true
 vi-core = { path = "../crates/vi-core" }
+vi-data = { path = "../crates/vi-data" }
 vi-adapters = { path = "../crates/vi-adapters" }
 vi-shaders = { path = "../crates/vi-shaders" }
 vi-runtimes = { path = "../crates/vi-runtimes" }
 vi-perf = { path = "../crates/vi-perf" }
+vi-tweaks-link = { path = "../crates/vi-tweaks-link" }
+windows = { workspace = true }
+
+[dev-dependencies]
+tempfile.workspace = true

@@ -6,18 +6,11 @@ license.workspace = true
 
 [dependencies]
 anyhow.workspace = true
-chrono.workspace = true
-hex.workspace = true
-reqwest.workspace = true
 serde.workspace = true
-serde_json.workspace = true
-sha2.workspace = true
-tempfile.workspace = true
-tokio.workspace = true
-tracing.workspace = true
 zip.workspace = true
 vi-core = { path = "../vi-core" }
-vi-adapters = { path = "../vi-adapters" }
+vi-data = { path = "../vi-data" }
 
 [dev-dependencies]
 tempfile.workspace = true
+tokio.workspace = true
