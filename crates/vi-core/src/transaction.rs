@@ -360,7 +360,7 @@ mod tests {
         ];
         let actions: Vec<_> = Store::preview(&changes).unwrap().iter().map(|p| p.action).collect();
         assert_eq!(actions, [ChangeAction::Replace, ChangeAction::Create, ChangeAction::Delete]);
-        let rec = store.apply("b", "test", &[root.clone()], changes).unwrap().unwrap();
+        let rec = store.apply("b", "test", std::slice::from_ref(&root), changes).unwrap().unwrap();
         assert_eq!(std::fs::read_to_string(root.join("a.ini")).unwrap(), "new");
         assert!(!root.join("gone.txt").exists());
         store.undo(&rec.id, false).unwrap();
@@ -381,7 +381,7 @@ mod tests {
         use std::os::windows::fs::OpenOptionsExt;
         let held = std::fs::OpenOptions::new().read(true).share_mode(1).open(root.join("busy.dll")).unwrap();
         let store = Store::new(d.path().join("changes"));
-        let err = store.apply("b", "t", &[root.clone()], vec![put(root.join("a.ini"), "new"), put(root.join("busy.dll"), "x")]);
+        let err = store.apply("b", "t", std::slice::from_ref(&root), vec![put(root.join("a.ini"), "new"), put(root.join("busy.dll"), "x")]);
         assert!(format!("{:#}", err.unwrap_err()).contains("rolled back"));
         drop(held);
         assert_eq!(std::fs::read_to_string(root.join("a.ini")).unwrap(), "old");
@@ -406,7 +406,7 @@ mod tests {
         let root = d.path().to_path_buf();
         std::fs::write(root.join("a"), "old").unwrap();
         let store = Store::new(d.path().join("changes"));
-        let rec = store.apply("b", "t", &[root.clone()], vec![put(root.join("a"), "new")]).unwrap().unwrap();
+        let rec = store.apply("b", "t", std::slice::from_ref(&root), vec![put(root.join("a"), "new")]).unwrap().unwrap();
         std::fs::write(d.path().join("changes").join(&rec.id).join("0.bak"), "junk").unwrap();
         assert!(store.undo(&rec.id, false).is_err());
         assert_eq!(std::fs::read_to_string(root.join("a")).unwrap(), "new");
@@ -419,8 +419,8 @@ mod tests {
         let root = d.path().to_path_buf();
         std::fs::write(root.join("a"), "1").unwrap();
         let store = Store::new(d.path().join("changes"));
-        let first = store.apply("b", "t", &[root.clone()], vec![put(root.join("a"), "2")]).unwrap().unwrap();
-        let second = store.apply("b", "t", &[root.clone()], vec![put(root.join("a"), "3")]).unwrap().unwrap();
+        let first = store.apply("b", "t", std::slice::from_ref(&root), vec![put(root.join("a"), "2")]).unwrap().unwrap();
+        let second = store.apply("b", "t", std::slice::from_ref(&root), vec![put(root.join("a"), "3")]).unwrap().unwrap();
         assert!(store.undo(&first.id, false).is_err());
         store.undo(&second.id, false).unwrap();
         std::fs::write(root.join("a"), "mine").unwrap();
@@ -435,7 +435,7 @@ mod tests {
         let root = d.path().to_path_buf();
         std::fs::write(root.join("a"), "old").unwrap();
         let store = Store::new(d.path().join("changes"));
-        let mut rec = store.apply("b", "t", &[root.clone()], vec![put(root.join("a"), "new")]).unwrap().unwrap();
+        let mut rec = store.apply("b", "t", std::slice::from_ref(&root), vec![put(root.join("a"), "new")]).unwrap().unwrap();
         rec.state = RecordState::Applying;
         store.save(&rec).unwrap();
         let out = store.recover();

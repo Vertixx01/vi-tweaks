@@ -279,6 +279,15 @@ fn windows_identity() -> (String, String) {
     (label, os_build)
 }
 
+/// NVIDIA's own number is the last five digits of the one Windows keeps: 32.0.16.2147 is 621.47.
+fn nvidia_version(windows: &str) -> String {
+    let digits: String = windows.chars().filter(char::is_ascii_digit).collect();
+    match digits.len().checked_sub(5).and_then(|at| digits.get(at..)) {
+        Some(d) if windows.split('.').count() == 4 => format!("{}.{}", &d[..3], &d[3..]),
+        _ => windows.to_string(),
+    }
+}
+
 fn driver_version_for(vendor_id: u32, device_id: u32) -> String {
     use windows::Win32::System::Registry::HKEY_LOCAL_MACHINE;
     let class = r"SYSTEM\CurrentControlSet\Control\Class\{4d36e968-e325-11ce-bfc1-08002be10318}";
@@ -288,7 +297,7 @@ fn driver_version_for(vendor_id: u32, device_id: u32) -> String {
         if let Some(matching) = reg_read_string(HKEY_LOCAL_MACHINE, &sub, "MatchingDeviceId") {
             if matching.to_ascii_uppercase().contains(&want) {
                 if let Some(v) = reg_read_string(HKEY_LOCAL_MACHINE, &sub, "DriverVersion") {
-                    return v;
+                    return if vendor_id == 0x10DE { nvidia_version(&v) } else { v };
                 }
             }
         }
@@ -435,6 +444,12 @@ pub fn probe_hardware() -> Result<HardwareReport> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn nvidia_versions_read_as_nvidia_writes_them() {
+        assert_eq!(nvidia_version("32.0.16.2147"), "621.47");
+        assert_eq!(nvidia_version("odd"), "odd");
+    }
 
     #[test]
     fn probe_hardware_succeeds_on_host() {

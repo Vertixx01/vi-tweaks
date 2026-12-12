@@ -61,3 +61,7 @@ features = [
     "Win32_Security_Cryptography",
     "Win32_System_Performance",
 ]
+
+# Searching a build's program takes seconds with unoptimised libraries.
+[profile.dev.package."*"]
+opt-level = 2

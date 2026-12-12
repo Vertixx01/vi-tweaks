@@ -10,11 +10,24 @@ const MAX_EXE_BYTES: u64 = 256 * 1024 * 1024;
 
 pub struct ExeImage {
     bytes: Vec<u8>,
+    /// Pages ask the same hundred questions each time they open, and each answer takes a pass over the file.
+    answers: Mutex<HashMap<String, bool>>,
 }
 
 impl ExeImage {
+    fn new(bytes: Vec<u8>) -> Self {
+        Self { bytes, answers: Mutex::default() }
+    }
+
     pub fn contains(&self, text: &str) -> bool {
-        memmem::find(&self.bytes, text.as_bytes()).is_some()
+        if let Some(known) = self.answers.lock().ok().and_then(|a| a.get(text).copied()) {
+            return known;
+        }
+        let found = memmem::find(&self.bytes, text.as_bytes()).is_some();
+        if let Ok(mut a) = self.answers.lock() {
+            a.insert(text.to_string(), found);
+        }
+        found
     }
 
     /// Printable text straight after the first `marker`.
@@ -50,9 +63,9 @@ pub fn read_exe(path: &Path) -> Option<Arc<ExeImage>> {
     if let Some(hit) = cache.lock().ok()?.get(&key) {
         return Some(hit.clone());
     }
-    let image = Arc::new(ExeImage { bytes: std::fs::read(path).ok()? });
+    let image = Arc::new(ExeImage::new(std::fs::read(path).ok()?));
     let mut map = cache.lock().ok()?;
-    if map.len() >= 8 {
+    if map.values().map(|i| i.bytes.len()).sum::<usize>() > 400 * 1024 * 1024 {
         map.clear();
     }
     map.insert(key, image.clone());
@@ -65,7 +78,7 @@ mod tests {
 
     #[test]
     fn matches_whole_names_in_packed_strings() {
-        let image = ExeImage { bytes: b"..LARP_HDR_MAX_NITSLARP_RESOLUTIONdefault.".to_vec() };
+        let image = ExeImage::new(b"..LARP_HDR_MAX_NITSLARP_RESOLUTIONdefault.".to_vec());
         assert!(!image.has_variable("LARP_HDR"));
         assert!(image.has_variable("LARP_HDR_MAX_NITS"));
         assert!(image.has_variable("LARP_RESOLUTION"));
