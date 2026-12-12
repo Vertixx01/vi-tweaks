@@ -22,10 +22,17 @@
 | 9 | Performance | Percentiles correct on known data |
 | 10 | Overview, Settings, polish, full test pass | Final report |
 
+All stages are built. What is left is testing that needs the game or other hardware:
+
+- Start the vi-tweaks build and check its picture controls in the game
+- See HDR levels on an HDR display
+- Try AMD and Intel cards, and displays above 100% scaling
+- Run a PresentMon capture and one library install from start to finish
+
 `FEATURE_STATUS.md` records what is finished. A feature counts as done only after it has been run, not when it compiles.
 
 ## The vi-tweaks build
 
-A separate local repository beside this one. Forked from VODKA v0.6.0 under GPL-3.0-or-later. It must not be published
+A separate local repository beside this one. Forked from VODKA v0.6.1 under GPL-3.0-or-later. It must not be published
 as it stands, because some upstream shaders are derived from the game. It keeps its own data folder and never writes to
 VODKA's saves.

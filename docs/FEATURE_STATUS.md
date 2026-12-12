@@ -1,27 +1,52 @@
-# Feature Status — VI Tweaks
+# Feature status
 
-Updated: 2026-12-11. Grounded strictly in verified code, compiled binaries, and browser/test verification.
+Updated 2026-12-12. "Tested" means it was run and the result checked. Nothing here was tested inside the running game.
 
-| Feature | Current State | Implementation Details & Scope |
-|---|---|---|
-| Ecosystem Research & Audit | Implemented | Grounded in live `community.json`, `mods.json`, `4lwayz/portwatch-vi`, `skuza-oss/vodka`, `isaac-btw/AmericasLauncher`, and `RParagon/Launcher-do-rafa`. |
-| Design System & 11-Section Desktop Shell | Implemented | `skuza-oss/vodka`-modeled layout (`--frame`, `--page`, `--raise`, `--well`, `--line`, `--r: 8px`) unified with Tailwind CSS v4 + `@theme inline` + `shadcn/ui` Radix primitives (`Switch`, `Slider`, `Dialog`, `AlertDialog`, `Button`), italic condensed rail wordmark, `v0.1.0 Check Updates` rail card, `Ctrl+K` Command Palette, Tauri-only window controls, and `Ember`/`Obsidian`/`Zinc`/`Ink`/`Paper`/`Chalk` presets + Palette Studio. |
-| Live OS & NVIDIA NVML Hardware Sensors | Implemented (NVIDIA NVML + OS; AMD/Intel GPU metrics partial) | Win32 `GetSystemTimes` + `GlobalMemoryStatusEx` + dynamic `nvml.dll` (`gpu_util_pct`, `gpu_temp_c`, `gpu_power_w`, clocks, fan, VRAM); reports `None` ("Unavailable") when NVML absent rather than zero. |
-| Multi-Signal Build Detection + Registry Override | Implemented | Supports VODKA, LarpCity, Larp-AMD, CNF-Larp, MiniXS, Darner (`darner`/`darner-ldr`), Sixmoon, ScarlettPort, Whiplash, Mandy, ReVIctory, VIctory, FoxHound, Custom; PE `GetFileVersionInfoW` strings, configs, SDKs, `build_overrides` manual family/PortWatch linking. |
-| Overview Dashboard (`01`) | Implemented | Active build hero, launch readiness, live OS/NVML sensor KPI strip, live FPS chart, quick goal apply, VRAM/RAM PortWatch fit comparison, runner logs, top PortWatch builds. |
-| Build Manager & Borderless Window Control (`02`) | Implemented | Multi-signal table, expandable detection evidence + manual confirmation editor, game integrity check (`pack\`, `ttdb_graphics.ttpf`, 0-byte `.rpf`), Win32 borderless fullscreen toggle & auto-watch, runner stdout/stderr console. |
-| Community Intelligence (`03`) | Implemented | `community.json` dashboard with status/sort/search filters, up to 3-build comparison, vendor/OS splits, rig provenance labels, and strict TLS fail-closed cache fallback. |
-| Mod Hub (`04`) | Implemented | Dedicated section for `mods.json`; dynamic category tabs, build compatibility filters, stale/archived badges, stars/likes/release info, safe external source inspection links (no blind execution). |
-| Visual Enhancement Studio (`05`) | Implemented | HTML5 `<canvas>` pixel-shader mirror of `native/shaders/vitweaks_post.hlsl` + draggable/keyboard `Before/After` wipe split, 11 grading/sharpening sliders, per-build presets, JSON import/export, shared-memory IPC (`LiveVisualConfig`). Note: live in-game application requires `VITweaksHook.asi` loaded in-game. |
-| HDR Studio (`06`) | Implemented (requires Windows HDR + hook/ReShade bridge) | DXGI `IDXGIOutput6` color space (`HDR10 PQ` / `scRGB` / `SDR`) & CIE xy primaries inspection, interactive SVG transfer plot across 7 tone mappers (`Vanilla+`, `RenoDRT`, `ACES`, `DICE`, `Reinhard`, `Neutwo`, `ExpRolloff`), EDID auto-calibration, OLED black floor offset, ReShade `VITweaksHDR.addon64` bridge deploy. |
-| Optimization Center (`07`) | Implemented | Multi-goal selector (`Performance`, `Balanced`, `Quality`, `UltraQuality`, `Custom`), RTX-series FG capability check (`FrameGenCard`), 6-field `ProfileRecommendation` ledger (`What`/`Why`/`Benefit`/`Downside`/`Reversible`/`Supported builds`), RDNA wave guards, confirmed NV Profile & Defender exclusion actions. |
-| Upscaling & Frame Generation (`08`) | Implemented | Contextual `.is-dimmed` + `offHint` UX, SDK compatibility flags, SHA-256 + Authenticode runtime vault, custom DLL import, `.vitweaks.bak` backup-first deployment, one-click rollback. |
-| Shader & Cache Manager (`09`) | Implemented (native preload build-dependent) | Build cache stats, host GPU driver caches (`NVIDIA DXCache`/`GLCache`/`NV_Cache`/`PerDriverVersion`, `D3DSCache`, `AMD DxCache`/`DxcCache`/`VkCache`, `Intel ShaderCache`), native preload (`darner preload --all --jobs`, `prepare-shaders`, `warm --used`), `dxc.exe` SM 6.6 pack compiler, zip backup/restore/clear, log analyzer. |
-| Performance Monitor (`10`) | Implemented (in-game FPS requires hook) | Live CPU/RAM/NVML sensor telemetry + FPS/Frametime/VRAM charts, SQLite per-build leaderboard & session history, FrameView CSV export. |
-| System Diagnostics & Theme Studio (`11`) | Implemented | Read-only system diagnostics report + JSON copy, custom search roots, offline PortWatch sync toggle, 6 Vodka presets + 14-token live Palette Studio drawer + CSS export. |
+## Working
 
-## Deliberately Unsupported / Scoped Out
-- **Automated execution of arbitrary community mod binaries:** Mod Hub exposes verified metadata and manual repository links only.
-- **System-wide Windows LUT / forced OS HDR switching:** Grading and tone curves stay scoped cleanly to the active game process/addon pipeline.
-- **Cross-build or cross-GPU PSO blob copying:** Cache snapshots export/restore strictly per-build; shader warmup runs each runner's own preload command.
-- **TLS certificate validation bypass:** Network sync fails closed on certificate verification errors and preserves the last valid cached snapshot cleanly.
+| Feature | How it was tested |
+|---|---|
+| Build detection | Nine installs on the development PC identified in the real app |
+| Build options, save and undo | Changed and undone through the real window on a throwaway copy; restored byte for byte |
+| Community rankings and comparison | Live PortWatch data; validation, offline and damaged-data cases in tests |
+| Mod browsing | Live data, 92 projects. Links out only |
+| Picture preview | 92 SDR cases compared with the reference, worst difference 0.56 of one 8-bit step |
+| Recommendations | Tests check that each one can really be applied to that build |
+| Shader cache sizes, backup, clear, restore | Tests with temporary caches, including one in use and hostile archives |
+| Custom shader compiling | Tests with good, bad and truncated shaders |
+| Frame statistics | Known frame sets |
+| Live readings | NVIDIA card in the development PC |
+| Window: Snap Layouts button area, maximise, resize, size memory, shutdown | Real app at 100% scaling |
+| Layout | 1000x640, 1340x860, 2560x1440 |
+
+## Working, with limits
+
+| Feature | Limit |
+|---|---|
+| Live picture controls | vi-tweaks build and MiniXS only. The drawing is tested in a D3D12 test window, not in the game |
+| HDR levels | Same builds. HDR10 output is pixel-tested, but not seen on an HDR display |
+| Shader preload | Only builds with their own preload command. Not run against the real game |
+| Starting a build, recording frames | Built and covered by tests with stand-ins. Not run with the real game |
+| PresentMon | Reading its output is tested. The download and a real capture are not |
+| Library installs | Pinning, signature reading and undo are tested. A real download is not |
+| AMD and Intel cards | Memory and load come from Windows. Not tested on that hardware |
+| Scaling above 100% | Handled in code, not tested on a scaled display |
+
+## Not supported
+
+| Feature | Reason |
+|---|---|
+| Live picture controls in other builds | They give no safe way to load a library |
+| Turning SDR into HDR | The app cannot recover brightness the build never sent. It does not claim to |
+| CPU temperature | Windows has no reliable source without a kernel driver |
+| Installing mods | No safe recipe exists for any listed project. VI Tweaks never runs downloaded programs |
+| Installing OptiScaler | Needs setup per game and works by posing as a system library |
+| Expected gains in numbers | Nothing was measured on the user's PC. Recordings can be compared instead |
+| Moving shader caches between PCs or builds | They depend on the exact card, driver and build |
+
+## vi-tweaks build
+
+A local fork of VODKA 0.6.1 in `../vi-tweaks-build`. Adds picture controls, HDR levels and the app link, with its own
+name and data folder. Its test suite passes apart from one test that also fails in unmodified VODKA
+(`rectangle_geometry_declares_four_vertices_and_validates`). It has not been started with the game. Its libraries are
+not included; `get-runtimes.ps1` fetches them. Do not publish it: some VODKA shaders are derived from the game.

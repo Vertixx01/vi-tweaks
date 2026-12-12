@@ -1,42 +1,73 @@
-# Architecture — VI Tweaks
+# Architecture
+
+VI Tweaks is a Tauri 2 desktop app: a React window, a Rust backend, and an optional C++ library that loads into a game
+build. It tunes builds that are already on the PC. It does not find, download or decrypt game files.
+
+## Four rules
+
+1. **A build describes itself.** LARP-family builds write a documented `settings.ini`. `vi-adapters/schema.rs` reads the
+   options, allowed values and timing from it. When a build has no such file yet, a checked-in description from
+   `assets/schemas` is used, limited to option names found inside the executable. Nothing else is ever offered or sent.
+2. **Every value carries its source.** `Sourced<T>` is either known, with its origin and time, or unavailable, with a
+   reason. Missing is never shown as zero.
+3. **Every file change is a transaction.** `vi-core/transaction.rs` writes the record, copies and checks the originals,
+   writes, then checks the result. Undo works from the record, which is deleted only after a checked restore. A change
+   cut short by a crash is recovered at the next start.
+4. **The window never chooses what gets written.** It asks for a plan and receives a token and a preview. After the
+   user confirms, it sends back only the token.
+
+## Parts
+
+| Part | Job |
+|---|---|
+| `crates/vi-core` | Build and game detection, hardware, sensors, path checks, transactions, config, window control |
+| `crates/vi-data` | The only code that goes online. Size limits, validation, snapshots that are replaced only by good data |
+| `crates/vi-adapters` | Option schemas, `settings.ini` editing, launch plans, recommendations |
+| `crates/vi-shaders` | Shader caches, custom shader compiling and checking, build log reading |
+| `crates/vi-runtimes` | Pinned graphics libraries, SHA-256 and Windows signature checks |
+| `crates/vi-perf` | Recordings (SQLite), frame statistics, PresentMon |
+| `crates/vi-tweaks-link` | Shared memory between the app and a build: look going in, frame times coming out |
+| `src-tauri` | Commands (`commands/`), running builds and telemetry (`live.rs`), Snap Layouts (`snap.rs`) |
+| `src` | Interface: `ui` components, `app` frame and search, `features` one file per page, `lib` state and IPC |
+| `native` | `VITweaksHook.asi`, live picture controls for builds that can load a library |
+| `shaders/grade.hlsli` | The picture maths |
+
+Slow commands run off the UI thread. Long ones report progress and can be cancelled.
+
+## One picture maths
+
+`shaders/grade.hlsli` is the single source. The native library and the vi-tweaks build compile it, and
+`src/lib/grade.ts` translates the same text to WebGL for the preview. `vi-core/grade.rs` is the reference.
+`shaders/grade-cases.txt` holds 184 shared cases. Keep the file to plain expressions so the translation stays exact,
+and copy it to `crates/larp-gpu/src/grade.hlsl` in the vi-tweaks build after a change.
+
+## The link
+
+Shared memory `Local\VITweaks.Link.<token>`, with the token passed in `VITWEAKS_LINK`. The layout is versioned and
+defined in `crates/vi-tweaks-link`, mirrored in `native/include/vitweaks_link.h`. Reads are guarded against half-written
+data, and a version mismatch is refused.
+
+## Trust
+
+- The window has a content security policy and no file, shell or network permission of its own.
+- Paths from archives and from the interface pass through `paths.rs`.
+- Community data is treated as text and numbers only. Links open in the browser after a check.
+- Downloads are pinned to one version and SHA-256. PresentMon is fetched only when the user agrees.
+- VI Tweaks runs as a normal user. Raising NVIDIA's shader heap and PresentMon may need administrator rights.
+
+## Data
+
+`%LOCALAPPDATA%\VITweaks` holds the config, recordings, snapshots, undo records and backups. `VITWEAKS_HOME` moves it,
+which is how tests avoid real data.
+
+## Commands
 
 ```
-┌─────────────────────────────────────────────────────────────────────────┐
-│ Frontend: React 19 + TypeScript + Vite (src/)                           │
-│  App.tsx          Shell chrome, Ctrl+K palette, toasts, live sensors    │
-│  11 Views         Overview · Builds · Community · ModHub · VisualStudio │
-│                   HdrStudio · Optimizer · Upscaling · Shaders · Perf    │
-│                   Settings                                              │
-│  theme.ts         14-token system + live CSS override studio            │
-│  api.ts           Single typed IPC gateway (guards browser preview)     │
-└──────────────────────────────────┬──────────────────────────────────────┘
-                                   │ Tauri v2 IPC + Events (vi://*)
-┌──────────────────────────────────▼──────────────────────────────────────┐
-│ Tauri Core Host (src-tauri/src/lib.rs)                                  │
-│  Async telemetry (500ms) + hardware sensor poll (1s) + child supervision │
-├──────────────┬──────────────┬──────────────┬──────────────┬─────────────┤
-│ vi-core      │ vi-adapters  │ vi-shaders   │ vi-runtimes  │ vi-perf     │
-│ - hardware   │ - profiles   │ - dxc SM6.6  │ - catalog    │ - portwatch │
-│ - sensors    │   + 6-field  │ - overlay    │ - sha256 +   │   strict TLS│
-│   (NVML+OS)  │   rationales │ - driver/    │   Authenti-  │   + cache   │
-│ - discovery  │ - INI patch  │   build cache│   code vault │ - SQLite DB │
-│ - borderless │ - launch plan│ - zip backup │ - rollback   │ - percentiles│
-│ - shm IPC    │              │   & clean    │              │ - FrameView │
-└──────┬───────┴──────────────┴──────────────┴──────────────┴─────────────┘
-       │ Windows Named Shared Memory (136 B cfg / 128 B telemetry)
-┌──────▼──────────────────────────────────────────────────────────────────┐
-│ Native Injection Layer (C++20, native/)                                 │
-│  VITweaksHook.asi      DX12 Present/PSO hook, ImGui HUD, QPC + DXGI mem │
-│  VITweaksHDR.addon64   Optional ReShade 6.8+ HDR calibration bridge     │
-└─────────────────────────────────────────────────────────────────────────┘
+bun run tauri dev          run the app
+bun run dev                interface only, in a browser, with sample data marked as such
+bun run typecheck
+bun run test               interface tests
+cargo test --workspace
+ctest --test-dir native/build -C Release
+bun run tauri build --debug --no-bundle
 ```
-
-## Key Architectural Invariants
-
-1. **No Fake Metrics:** Hardware sensors (`sensors.rs`), DXGI HDR outputs (`hardware.rs`), hook telemetry (`perf_counter.cpp`), and PortWatch baselines (`portwatch.rs`) strictly distinguish `null`/`Unavailable` from `0`. Browser preview never fabricates FPS or GPU telemetry.
-2. **Strict Network & File Security:**
-   - Remote JSON comes exclusively through `vi_perf::portwatch` with strict TLS verification and untrusted-input parsing (optional fields everywhere, zero remote script execution).
-   - Third-party Mod Hub links open externally with a pre-install audit checklist (`license`, `archived`, `release`, compatibility).
-   - Runtime SDK installs check SHA-256 digests + WinVerifyTrust signatures and create `*.vitweaks-bak` manifests before modifying any target build folder.
-   - Cache clearing always writes a timestamped ZIP backup to `%LOCALAPPDATA%\VITweaks\backups\` before deleting `shaders/` or `pipelines/`.
-3. **Single IPC Boundary:** All frontend views communicate with Rust strictly through `src/api.ts`; no raw `fetch` or duplicated Tauri invocations exist inside view components.

@@ -1,5 +1,7 @@
 # Project audit
 
+This describes the project **before** the rebuild. For today's state see `FEATURE_STATUS.md`.
+
 Audited 2026-12-12 at commit `b95a376` by reading the code and checking it against installed builds. This replaces an
 earlier audit that marked nearly everything as implemented.
 
