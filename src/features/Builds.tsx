@@ -94,6 +94,11 @@ function Starting({ build, detail }: { build: Build; detail: BuildDetail }) {
             choices={[{ value: "game", label: "Game decides" }, ...[2048, 3072, 4096, 6144, 8192].map((n) => ({ value: String(n), label: `${n / 1024} GB` }))]} />
         </Setting>
       )}
+      {detail.can.perf_overlay && (
+        <Setting title="Performance display" about="The build's own panel in the top left corner: frame rate, the rate with frame generation in brackets, and frame time. Full adds a frame graph, the slowest frames, and processor, card and memory use. F9 switches it while you play.">
+          <Segments label="Performance display" value={options.perf_overlay} change={(perf_overlay) => change({ perf_overlay })} choices={[{ value: "off", label: "Off" }, { value: "simple", label: "Simple" }, { value: "full", label: "Full" }]} />
+        </Setting>
+      )}
       <Setting title="Live picture controls" about={
         detail.can.live_look === "native" ? "Built into this build. Nothing needs to be loaded." :
         detail.can.live_look === "hook" ? "Loads the VI Tweaks library into this build so the Picture and HDR pages can work while you play." :

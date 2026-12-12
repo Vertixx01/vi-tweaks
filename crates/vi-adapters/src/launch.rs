@@ -49,6 +49,11 @@ fn mfg_unlocker(build: &DetectedBuild) -> Option<PathBuf> {
     (!xess).then_some(file)
 }
 
+/// Whether the build can show its own panel of frame rates and times.
+pub fn has_perf_overlay(build: &DetectedBuild) -> bool {
+    matches!(build.launch, LaunchStyle::Larp | LaunchStyle::Minixs) && read_exe(&build.exe_path).is_some_and(|image| image.contains("LARP_PERF_OVERLAY"))
+}
+
 pub fn build_launch_plan(build: &DetectedBuild, game_exe: &Path, options: &LaunchOptions, inputs: &LaunchInputs) -> Result<LaunchPlan> {
     let series_s = options.console == "series-s";
     let mut args: Vec<String> = Vec::new();
@@ -110,6 +115,9 @@ pub fn build_launch_plan(build: &DetectedBuild, game_exe: &Path, options: &Launc
         set("LARP_XESS_PATH", folder("xess").or_else(|| folder("xess-fg")));
         set("LARP_STREAMLINE_DIR", folder("streamline"));
         set("LARP_MFG_UNLOCKER", mfg_unlocker(build));
+        if matches!(options.perf_overlay.as_str(), "simple" | "full") && has_perf_overlay(build) {
+            env.insert("LARP_PERF_OVERLAY".into(), options.perf_overlay.clone());
+        }
         if let Some(keys) = crate::controls::launch_file(build) {
             env.insert("LARP_MNK_BINDINGS".into(), text(&keys));
         }
@@ -241,6 +249,19 @@ mod tests {
         assert_eq!(p.env.keys().collect::<Vec<_>>(), ["LARP_CACHE_DIR", "VITWEAKS_LINK"]);
         assert_eq!(p.env["LARP_CACHE_DIR"], d.path().join("cache").display().to_string());
         assert!(p.notes[0].contains("does not load add-on DLLs"));
+    }
+
+    #[test]
+    fn the_frame_rate_panel_is_asked_for_only_where_it_exists() {
+        let env = |exe: &[u8], overlay: &str| {
+            let (d, b) = build("larp.exe", exe, "LarpCity v1.3.0");
+            let o = LaunchOptions { perf_overlay: overlay.into(), ..LaunchOptions::default() };
+            build_launch_plan(&b, &d.path().join("game.exe"), &o, &LaunchInputs::default()).unwrap().env
+        };
+        assert_eq!(env(b"MZ LARP_PERF_OVERLAY ", "full")["LARP_PERF_OVERLAY"], "full");
+        for (exe, overlay) in [(&b"MZ LARP_PERF_OVERLAY "[..], "off"), (b"MZ LARP_PERF_OVERLAY ", "nonsense"), (b"MZ ", "full")] {
+            assert!(!env(exe, overlay).contains_key("LARP_PERF_OVERLAY"));
+        }
     }
 
     #[test]

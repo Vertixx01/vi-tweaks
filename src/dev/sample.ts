@@ -59,7 +59,7 @@ const detail = (id: string): BuildDetail => {
   const none = b.launch === "none";
   return {
     settings: { build_id: id, file: b.paths.settings, file_exists: true, source: none ? "none" : "own-file", options: none ? [] : options, undocumented: [], reason: none ? "VI Tweaks does not know this build, so it cannot tell which options it accepts." : null },
-    can: { live_look: id === "sample-a" ? "native" : null, preload: !none, shader_heap: !none, custom_shaders: false, launch: !none },
+    can: { live_look: id === "sample-a" ? "native" : null, perf_overlay: !none, preload: !none, shader_heap: !none, custom_shaders: false, launch: !none },
     command: none ? null : { exe: b.exe_path, args: ["run", "C:\\Sample\\game\\game_scarlett_master.exe", "--execute"], env: { LARP_CONSOLE: "series-x" }, notes: [] },
   };
 };

@@ -107,7 +107,7 @@ export const activeBuild = (s: State): Build | null => s.report.builds.find((b) 
 export const useBuild = () => useApp(activeBuild);
 export const runningFor = (s: State, id?: string | null): RunningBuild | null => s.live.running.find((r) => r.build_id === id) ?? null;
 export const launchFor = (c: Config, id: string): LaunchOptions =>
-  c.launch[id] ?? { console: "series-x", skip_intro: true, stream_budget_mb: null, borderless: false, screen: null, use_hook: false };
+  c.launch[id] ?? { console: "series-x", skip_intro: true, stream_budget_mb: null, borderless: false, screen: null, use_hook: false, perf_overlay: "off" };
 export const lookFor = (c: Config, id?: string | null): Look => (id && c.looks[id]) || c.default_look;
 
 let saving: Promise<unknown> = Promise.resolve();

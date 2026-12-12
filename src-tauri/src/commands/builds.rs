@@ -95,6 +95,8 @@ pub struct Capabilities {
     /// How the live look can reach this build: "native", "hook" or null.
     live_look: Option<&'static str>,
     preload: bool,
+    /// The build has its own frame rate panel.
+    perf_overlay: bool,
     shader_heap: bool,
     custom_shaders: bool,
     launch: bool,
@@ -121,6 +123,7 @@ pub async fn build_detail(app: AppHandle, build_id: String) -> Result<BuildDetai
             settings: build_settings(&b)?,
             can: Capabilities {
                 live_look: if b.family == "vi-tweaks-build" { Some("native") } else { hook_support(&b).map(|_| "hook") },
+                perf_overlay: vi_adapters::has_perf_overlay(&b),
                 preload: build_preload_plan(&b, Path::new(".")).is_ok(),
                 shader_heap: heap_command(&b).is_some(),
                 custom_shaders: b.paths.shader_replace.is_some(),

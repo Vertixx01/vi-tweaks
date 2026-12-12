@@ -35,6 +35,7 @@ export interface LaunchOptions {
   borderless: boolean;
   screen: { id: string; name: string } | null;
   use_hook: boolean;
+  perf_overlay: "off" | "simple" | "full";
 }
 export interface BuildOverride {
   family: string | null;
@@ -210,7 +211,7 @@ export interface BuildSettings {
 }
 export interface BuildDetail {
   settings: BuildSettings;
-  can: { live_look: "native" | "hook" | null; preload: boolean; shader_heap: boolean; custom_shaders: boolean; launch: boolean };
+  can: { live_look: "native" | "hook" | null; perf_overlay: boolean; preload: boolean; shader_heap: boolean; custom_shaders: boolean; launch: boolean };
   command: { exe: string; args: string[]; env: Record<string, string>; notes: string[] } | null;
 }
 export interface HeapView { sizes: number[]; now: { program: string; profile: string | null; mb: number | null }[] | null }

@@ -171,6 +171,17 @@ describe("screens", () => {
   });
 });
 
+describe("performance display", () => {
+  it("is off until chosen, and remembered for the build", async () => {
+    await open("builds");
+    await userEvent.click(await screen.findByRole("radio", { name: "Starting" }));
+    const group = await screen.findByRole("radiogroup", { name: "Performance display" });
+    expect(within(group).getByRole("radio", { name: "Off" }).getAttribute("aria-checked")).toBe("true");
+    await userEvent.click(within(group).getByRole("radio", { name: "Full" }));
+    await waitFor(() => expect(get().config.launch["sample-a"].perf_overlay).toBe("full"));
+  });
+});
+
 describe("starting up", () => {
   it("says why when the app cannot load", async () => {
     reply("start", () => { throw "The settings file is locked."; });
