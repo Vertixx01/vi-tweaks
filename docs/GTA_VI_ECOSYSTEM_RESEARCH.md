@@ -1,76 +1,114 @@
-# GTA VI PC Community Ecosystem — Research
+# GTA VI PC compatibility ecosystem
 
-Last verified: 2026-12-11 (live fetch of `community.json` & `mods.json`, GitHub repository inspection of `4lwayz/portwatch-vi` and `skuza-oss/vodka`, and local Windows runtime/driver checks).
+Checked 2026-12-12. Each claim is marked with where it came from: **[checked]** means we queried the source
+ourselves, **[community]** means PortWatch reports, **[developer]** means a project's own README.
 
-## 1. Platform & Legal Status
+## Overview
 
-- **Official release:** GTA VI officially launched on **November 19, 2026** for PlayStation 5 and Xbox Series X|S. Rockstar Games lists no official Windows PC release.
-- **Community ecosystem:** Every PC runner/port is an unofficial community recompilation or D3D12 compatibility layer targeting the leaked Xbox Series (GDK) title build (`game_scarlett_master.exe`).
-- **Operational scope of VI Tweaks:** VI Tweaks never claims official Rockstar support, never bundles or redistributes proprietary game assets or binaries, never bypasses DRM or access controls, and operates strictly on local installations supplied and owned by the user.
+These projects are compatibility layers that run the leaked Xbox Series build of the game
+(`game_scarlett_master.exe`) on Windows or Linux. They translate console shaders to DXIL, replace console system
+calls, and drive Direct3D 12. None of them is an official PC port.
 
-## 2. Live Datasets (`portwatch-vi.xyz` / `4lwayz/portwatch-vi`)
+VI Tweaks is a tuning tool for installs the user already has. It does not find, link to, download or decrypt game
+files, and does not bypass any protection.
 
-Inspected live JSON responses fetched cleanly on 2026-12-11:
+## Data sources
 
-### `https://portwatch-vi.xyz/data/community.json`
-- **Metadata:** `updated: 2026-12-11T14:52:43.1Z`, `totals: { testers: 4592, reports: 8382 }`, `reference: "an RTX 4070 / Ryzen 7 7700X-class PC at 1440p upscaled to 4K"`.
-- **Schema (`77` builds keyed by effort ID):**
-  - Breakdown by status: `40` `retired`, `36` `testing`, `1` `held`.
-  - Per-build fields: `name`, `repo`, `effortId`, `status`, `siteScore` (nullable; newer entries rely on `lab.score`), `gta { loads, boots, menu, world, playable, render, fps, vramGb, ramGb }`, `lab { score, reached, tracks { perf, render, renderCounted, memory }, playable }`, `testers`, `reports`, `withEvidence`, `fpsRange [min, max]`, `need`, `worksShare`, `crashesPerHour`, `memoryAtLeast { vram, ram }`, `features` (11 normalized axes: `lighting`, `shadows`, `textures`, `characters`, `vegetation`, `water`, `sky`, `reflections`, `raytracing`, `vehicles`, `hud`), `byVendor { NVIDIA, AMD }`, `byOs { Windows, Linux }`, `burst`, `rt`, `modes { off, on }`.
-- **Verification discipline:** Community scores aggregate unverified user reports alongside lab scoring. They must always carry explicit provenance labels and reference-rig context, never mixed with local measurements as apples-to-apples numbers.
+| Source | State on 2026-12-12 [checked] |
+|---|---|
+| `portwatch-vi.xyz/data/community.json` | HTTP 200, 81 builds, updated 02:52 UTC |
+| `portwatch-vi.xyz/data/mods.json` | HTTP 200, 92 mods, updated 02:24 UTC |
+| `github.com/4lwayz/portwatch-vi` | Archived, no licence. Its data copies are older than the site, so the site is the source of truth |
 
-### `https://portwatch-vi.xyz/data/mods.json`
-- **Metadata:** `updated: 2026-12-11T14:07:22.29Z`, `testers: 113`, `pick.id: "menyoo-dx12"`, `history` (daily counts).
-- **Schema (`77` mods across `7` dynamically observed categories):**
-  - Category counts: `launchers` (23), `fun` (17), `other` (16), `multiplayer` (8), `menus` (7), `graphics` (3), `hooks` (3).
-  - Per-mod fields: `id`, `name`, `repo`, `category`, `also[]`, `listedAt`, `createdAt`, `likes`, `endorsePoints`, `trending`, `today`, `stale`, `works[] { build, name, yes, n, dev }` (`dev: true` indicates author-tested compatibility), `gh { fullName, description, lead, image, avatar, stars, forks, pushedAt, createdAt, licence, language, topics, homepage, archived, release { tag, at } | null }`.
-  - Key graphics/hook entries: `hdr-larp` (GPL-3.0, C++, v1.2.1), `vise` (MIT, C++, v0.4.0), `xmp` (MIT, Rust, spec), `americaslauncher` (GPL-3.0).
+Schema facts that matter:
 
-## 3. UI & Engineering Study: `skuza-oss/vodka` (2,704★, GPL-3.0)
+- `siteScore` is empty for 79 of 81 builds. Only two retired builds (VIctory-NVIDIA, DexNom) still have one, from an
+  older scale. `lab.score` (77 of 81) is the current ranking value.
+- `features.*`, `gta.render` and `lab.tracks.*` run from 0 to 1, not 0 to 10.
+- `modes.on` / `modes.off` split results by ray tracing. They are different workloads and must not be ranked together.
+- FPS exists for only 19 builds. `withEvidence` is far smaller than `reports` (VODKA: 17 of 152).
+- The reference rig is "an RTX 4070 / Ryzen 7 7700X-class PC at 1440p upscaled to 4K".
 
-Inspected directly from `launcher/src/` (`shell.css`, `theme.css`, `palette.ts`, `controls.ts`, `main.ts`):
-- **Color architecture:** 14 semantic tokens (`--bg`, `--bg-elevated`, `--surface`, `--surface-hover`, `--border`, `--border-strong`, `--fg`, `--fg-muted`, `--fg-subtle`, `--accent`, `--accent-fg`, `--ok`, `--warn`, `--danger`) powering instant preset switching (`Ember`, `Obsidian`, `Zinc`, `Paper`, `Chalk`, `Ink`) plus a slide-over live Palette Studio drawer.
-- **Visual craft & layout rules:**
-  - Dark outer frame (`--frame` = titlebar, rail, actionbar) cradling an inset workspace surface (`--page`).
-  - Disciplined small geometry (`--r: 8px`, `--r-in: 6px`), crisp `1px solid var(--line)` row dividers, filled borderless controls (`--raise`) with zero bloated `22px–999px` pill cards.
-  - Bold italic condensed `Archivo` wordmark paired with a sharp status tag (`4px` radius), structured flat rows (label + helper text left, segmented toggle/select/slider right), inline `.mod-dot` + instant reset button on modified settings, and contextual `when` + `offHint` dimming (e.g. disabling Frame Generation sub-options cleanly when FG is off).
-  - Live Hero + Live Telemetry Strip (`FPS / ms / Elapsed`) and persistent Footer Actionbar (`status indicator` left, utility + primary `Play` / `Stop` right).
-  - **PC Setup** diagnostic & remediations panel (checking pagefile, HAGS, NVIDIA shader profile, dual-GPU affinity, disk/RAM, missing runtimes).
-  - **Runtime vault transparency:** SHA-256 verification status pills, individual + bulk missing-runtime installs, and custom local import.
+## Build families
 
-## 4. Known Build Families & Technical Differences
+Top builds by lab score **[community]**:
 
-| Build Family | Executable(s) | Storage / INI Schema | Key Capabilities & Limitations |
-|---|---|---|---|
-| **VODKA** | `vodka.exe` | `settings.ini`, `LARP_*` env, `%LOCALAPPDATA%\larp` | NVIDIA RTX-only (SM 6.6 + 32-lane waves); native `prepare-shaders`, `shader-replace/`, built-in Streamline + MFG-Unlocker UX |
-| **LarpCity / CNF-Larp** | `larp.exe` | `settings.ini`, `options.ini`, `%LOCALAPPDATA%\CNF-Larp*` | Base D3D12 recomp; separates Community & CNF paths; community `hdr-larp` targets LARP forks |
-| **Larp-AMD** | `larp.exe` | `%LOCALAPPDATA%\CNF-Larp-AMD` | `LARP_HEAP_FIRST_LANE`, `LARP_NO_LIVE_QUADS`, `LARP_COMPILER_GUARD` workarounds for AMD RDNA shader compilers |
-| **Darner** | `darner.exe` | `darner-settings.txt`, `DARNER_*` env, `%LOCALAPPDATA%\darner` | Unsectioned key/value settings, `F1` in-game overlay, native mouse/keyboard + screen-effect strips |
-| **MiniXS** | `minixs.exe`, `minivi.exe` | `%LOCALAPPDATA%\MiniXS`, `LARP_*` | `play --preload` warmup path, 64-way memory watch optimizations |
-| **VIctory / ReVIctory** | `victory.exe` | `victory.toml`, `%LOCALAPPDATA%\victory` / `revictory` | Forks (`xmem`, `RDNA3`, `rx580`, `HWRT`, `Bogdy`); `VICTORY_SMALL_CARD` pressure trimming |
-| **FoxHound / Leila** | `foxhound.exe`, `leila.exe` | Runner-specific dirs | Managed via community launchers (`AmericasLauncher`) or standalone dirs |
+| Build | Repository | Lab | FPS | VRAM | Reports | RT |
+|---|---|---|---|---|---|---|
+| VODKA | skuza-oss/vodka | 91.9 | 31.3 | 9.7 GB | 152 | off |
+| LarpCity | larpcity/larp | 90.3 | 28.9 | 10 GB | 700 | off |
+| MiniXS | Androtim/MiniXS | 90.3 | 23.9 | 10.4 GB | 58 | off |
+| larp-amd | iceboerg00/larp-amd | 88.3 | 27.4 | 11 GB | 307 | off |
+| larp-xmem | DekompileDisDih/larp-xmem | 87.0 | 27.0 | 13.1 GB | 27 | on |
+| kestrel-next | niansi12580/kestrel-next | 85.7 | 23.1 | 13 GB | 17 | on |
+| Gimmzy | not listed | 85.4 | 23.1 | 12.5 GB | 57 | on |
+| victory-bogdy | ByBogdy/victory-bogdy | 84.7 | 23.3 | 13 GB | 44 | on |
+| ReVictory-RDNA3 | VGLALALA/ReVictory-RDNA3 | 83.0 | 19.9 | 13.2 GB | 40 | on |
+| VIctory-xmem | lobomfz/VIctory-xmem | 80.8 | 22.2 | 12.5 GB | 121 | off |
+| Darner (retired) | not listed | 75.6 | 20.1 | 12.7 GB | 682 | off |
 
-## 5. Windows Graphics, Display HDR & Hardware Telemetry Opportunities
+Lineage **[developer]**: VIctory is the common ancestor. LARP began as a modified VIctory. VODKA is forked from
+CNF-LARP and is NVIDIA only. LarpCity is separate from CNF-LARP, although PortWatch's id for it is `cnf`.
+MiniXS is also a VIctory descendant. Darner is a separate line whose features were ported into several others.
 
-- **HDR & Display Diagnostics:** `IDXGIOutput6::GetDesc1()` exposes `ColorSpace` (`DXGI_COLOR_SPACE_RGB_FULL_G2084_NONE_P2020` HDR10 PQ, `G10_NONE_P709` scRGB, `G22_NONE_P709` SDR), `BitsPerColor`, `MinLuminance`, `MaxLuminance`, `MaxFullFrameLuminance`, plus chromaticity primaries (`RedPrimary`, `GreenPrimary`, `BluePrimary`, `WhitePoint`). Windows Advanced Color cannot be assumed active; builds without native HDR require `VITweaksHook.asi` swapchain/pre-UI post-FX, `VITweaksHDR.addon64` ReShade bridge, or `hdr-larp`.
-- **Driver Shader Caches:** In addition to each build's `cache\` (`shaders\`, `pipelines\`, `dstorage\`), Windows GPU drivers maintain `%LOCALAPPDATA%\NVIDIA\DXCache`, `%LOCALAPPDATA%\NVIDIA\GLCache`, `%LOCALAPPDATA%\D3DSCache`, and `%LOCALAPPDATA%\AMD\DxCache`. Inspecting them read-only aids troubleshooting without unsafe cross-build cache copying.
-- **Hardware Sensor Telemetry:** `nvml.dll` (`NVIDIA Management Library`, verified present on host Windows system at version `8.17.16.2147`) provides real-time GPU utilization %, temperature (°C), power draw (W), core/mem clocks, fan %, and VRAM metrics; Win32 `GetSystemTimes` + `GlobalMemoryStatusEx` provide CPU load % and live RAM used/total MB. Where NVML is absent, metrics remain `null` (`Unavailable`, never `0`).
+## How builds are configured
 
-## 6. Security & Reliability Constraints
+This is the most useful finding for VI Tweaks. LARP-family builds write
+`<data>\7952987A\settings.ini`, which documents itself: every key has a title, a description, its allowed values,
+when it takes effect, and the environment variable that overrides it. VI Tweaks reads that file rather than
+assuming options.
 
-- External `community.json` / `mods.json` metadata is untrusted data (upstream repositories may be retired, archived, or missing releases). Never auto-download or execute third-party mod executables; verify metadata, license, archive flag, and release info cleanly.
-- Observed TLS state on `2026-12-11`: Python OpenSSL & strict `rustls-tls` verify host certificate expiry against `2026-12-11`; expired/invalid certs must **fail closed** to cached snapshots with transparent user reporting (never bypass TLS verification).
-- All DLL runtime deployments come strictly from pinned catalog URLs verified by SHA-256 + Windows Authenticode (`WinVerifyTrust`), backing up any overwritten build file to `*.vitweaks-bak` with one-click rollback manifests.
+Checked against the executables installed on the development PC, looking for each variable VI Tweaks used to send:
 
-## Additional Community Build Findings (`RParagon/Launcher-do-rafa`, inspected 2026-12-11)
-- **Darner (`darner.exe`)**:
-  - Uses `darner.exe play <game_scarlett_master.exe>` for runtime launch and `darner.exe preload <game_exe> --all --jobs <N>` for non-interactive shader warmup (`preload_ui.rs`).
-  - Clears `DARNER_*` environment variables on `play` except `DARNER_HOME`, log, GPU, and mouse keys (`KEPT` in `play.rs`); persistent player options live in `%DARNER_HOME%\darner-settings.txt` (`%LOCALAPPDATA%\darner` or `%LOCALAPPDATA%\darner-ldr`).
-  - Series S preset uses `DARNER_MENU_S_RES` (`720`, `626`, `540`, `360`); `1080` in Series S boots causes early startup crashes (`S_MODES` in `menu.rs`).
-- **Sixmoon (`sixmoon.exe`)**: Stores settings (`sixmoon-settings.txt`), saves, and caches in `%LOCALAPPDATA%\sixmoon`; exposes DLSS presets `J/K/L/M`, `SIXMOON_MENU_FRAMEGEN` (`2..7`), `SIXMOON_MFG_UNLOCKER`, and low-RAM `SIXMOON_LEAN`.
-- **ScarlettPort (`scarlettport/runtime/ScarlettPort-Runtime.exe`)**: CLI `play <game> [--series-s] --res ... --dlss ... --fps ... [--framegen ...] --fg-type auto`, native `preload`, data in `%LOCALAPPDATA%\scarlett`.
-- **MiniXS (`MiniXS.exe`)**: Upgraded v2 branch uses `%LOCALAPPDATA%\victory-minivi\cache-minixs` and CLI `--series-s` / `--dlss` / `--fsr` / `--fps`.
-- **Mandy / Leonida Continued (`leonida.exe`)**: Stores runtime data under `%LOCALAPPDATA%\Leonida\d3d12` (`cache-2`), logs under `%LOCALAPPDATA%\Leonida\logs`, and requires `LEONIDA_NO_WATCHDOG=1` during slow first-time shader compiles.
-- **Whiplash (`whiplash.exe` / `whiplash-runtime.json`)**: Supports isolated v2 metadata validation and NVIDIA/AMD variants.
-- **Frame Generation Safety Rule (`FrameGenCard.cs`)**: Hardware DLSS Frame Generation applies strictly on RTX 40 (2x) and RTX 50 (3x+); RTX 20/30 or non-RTX adapters silently fall back to native FPS unless switched to FSR 3 (2x max) or unlocked via `MFGUnlocker`.
-- **Host GPU Driver Caches (`SystemCaches.cs`)**: Real Windows driver cache stores span `%LOCALAPPDATA%\NVIDIA\{DXCache,GLCache}`, `%LOCALAPPDATA%\NVIDIA Corporation\NV_Cache`, `%LOCALAPPDATA%Low\NVIDIA\PerDriverVersion\DXCache`, `%LOCALAPPDATA%\D3DSCache`, `%LOCALAPPDATA%\AMD\{DxCache,DxcCache,VkCache}`, and `%LOCALAPPDATA%\Intel\ShaderCache`.
+| Build | Variables present | Variables missing |
+|---|---|---|
+| VODKA 0.6.0 | 28 of 36 | 8 |
+| LARP AMD (CNF) | 27 of 36 | 9 |
+| LARP Community (CNF) | 25 of 36 | 11 |
+| CNF-LARP | 14 of 36 | 22 |
+| Darner | 19 of 21 | 2 |
+| MiniXS 2.1.1 | 4 of 17 | 13 |
+
+A missing string is strong evidence, not proof, because a program can assemble a name at run time.
+
+Data folders differ as well. VODKA's launcher uses `%APPDATA%\app.skuza.vodka`, while `vodka.exe` on its own uses
+`%LOCALAPPDATA%\larp`.
+
+## Graphics integrations
+
+| Integration | Notes |
+|---|---|
+| DLSS / Ray Reconstruction / Streamline | NVIDIA. Supported by VODKA, the LARP family and MiniXS |
+| FSR 3.1 / 4 | AMD FidelityFX. Frame generation is 2x |
+| XeSS FG | 2x on NVIDIA/AMD, up to 4x on Intel Arc **[developer]** |
+| MFG Unlocker | Third party. Bundled by VODKA |
+| OptiScaler | GPL-3.0, v0.9.5. Ships as `.7z`, with a published SHA-256 **[checked]** |
+| Native HDR10 | VODKA, LARP AMD, LARP Community and Darner contain HDR options. CNF-LARP and MiniXS do not |
+| `sov87/hdr-larp` | GPL-3.0 ReShade add-on, v1.3.0. Tone-maps before the UI. Needs ReShade 6.8+ with add-on support |
+
+## Mods
+
+92 listed **[checked]**: 25 launchers, 24 fun, 20 other, 9 multiplayer, 7 menus, 4 hooks, 3 graphics.
+One (`vicemods6-app`) is marked gone. One (`worldsmith-trainer-vi`) is on GitLab, not GitHub. Several have no licence,
+which means they cannot be redistributed.
+
+## Limitations
+
+- Results vary with driver, VRAM, resolution and ray tracing. Community averages are not benchmarks.
+- 8 GB cards are tight for most builds.
+- Projects change daily. Anything here can be out of date within days.
+
+## Security concerns
+
+- Listings point at executables from strangers. VI Tweaks never downloads or runs them because a listing mentions them.
+- DLL proxies (`dxgi.dll`, `winmm.dll`) load into the game process. Only verified files are deployed, with backups.
+- One build folder ships a "Defender exclusion" script. VI Tweaks does not offer this.
+- VODKA's source includes replacement shaders whose comments say they were decompiled from the game. Republishing
+  them would republish game-derived code, so our fork stays local.
+
+## Opportunities
+
+1. One tool that reads what each build really supports instead of guessing.
+2. Honest community comparison: same ray-tracing mode, sample size shown, dataset age shown.
+3. Safe install and rollback for upscalers.
+4. Native colour, HDR and frame timing in our own build, with no injection.
