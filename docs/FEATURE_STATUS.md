@@ -1,6 +1,7 @@
 # Feature status
 
 Updated 2026-12-12. "Tested" means it was run and the result checked. Nothing here was tested inside the running game.
+"Copy" means a throwaway copy of a build, its saves or its key file.
 
 ## Working
 
@@ -20,6 +21,14 @@ Updated 2026-12-12. "Tested" means it was run and the result checked. Nothing he
 | Library install and undo | DLSS, through the real window on a throwaway copy |
 | Live readings | NVIDIA card in the development PC |
 | Window: Snap Layouts button area, maximise, resize, size memory, shutdown | Real app at 100% scaling |
+| Saves: list, back up, restore, copy between builds, undo | Real app on copies. Undo and restore gave back the same bytes; undo is refused after the game saved again. Names and dates read correctly for the nine real builds |
+| Build output | A real log of 1,074 lines shows as about 140 readable rows |
+| Crash reports | Reports from five real builds read and explained |
+| Driver shader memory, reading | Three real builds, NVIDIA |
+| Keys and mouse settings | Real key, wheel and mouse input in the app on copies. Only the changed lines differ in `bindings.ini`. `controls.ini` of LarpCity is filled in from the build's own example first |
+| Screen to open on, filling the screen | A test window moved to and filled both screens of the development PC, one of them turned to portrait |
+| Newer versions | Live answers for VODKA and LarpCity. Links out only |
+| Mods on this PC | Switched off, and undone, on a copy with stand-in files |
 | Layout | 1000x640, 1340x860, 2560x1440 |
 
 ## Working, with limits
@@ -29,6 +38,11 @@ Updated 2026-12-12. "Tested" means it was run and the result checked. Nothing he
 | Live picture controls | vi-tweaks build and MiniXS only. The drawing is tested in a D3D12 test window, not in the game |
 | HDR levels | Same builds. HDR10 output is pixel-tested, but not seen on an HDR display |
 | Shader preload | Only builds with their own preload command. Not run against the real game |
+| Copied saves, changed keys, screen choice | Not loaded or tried in the game |
+| Changing the driver's shader memory | Uses the build's own command, which needs administrator rights. Not run |
+| HDR levels from Windows | Both screens here have HDR off, so only the ordinary-white reading was seen |
+| Keys | VODKA, vi-tweaks build and LarpCity only. Others keep keys in ways VI Tweaks does not know |
+| Mods folder of larp-amd | Its place is taken from the package layout, not seen in a log |
 | Starting a build, recording frames | Built and covered by tests with stand-ins. Not run with the real game |
 | PresentMon with administrator rights | Needed only for accounts outside Performance Log Users. Not tested |
 | DLSS Ray Reconstruction library | In the list, not downloaded yet |
@@ -51,7 +65,8 @@ Updated 2026-12-12. "Tested" means it was run and the result checked. Nothing he
 
 A local fork of VODKA 0.6.1 in `../vi-tweaks-build`. Adds picture controls, HDR levels and the app link, with its own
 name and data folder. Its test suite passes apart from one test that also fails in unmodified VODKA
-(`rectangle_geometry_declares_four_vertices_and_validates`). It has not been started with the game. Its libraries are
+(`rectangle_geometry_declares_four_vertices_and_validates`). It was started with the game from VI Tweaks once, but its picture controls were not checked there. It loads mods
+from a `mods` folder beside it, as VODKA does. Its libraries are
 not part of the repository. `scripts/get-runtimes.ps1` in the output folder fetches them, and on the development PC they are
 in place. VI Tweaks passes their location on at start, including the MFG Unlocker when Streamline is there and XeSS is
 not making the extra frames. Do not publish it: some VODKA shaders are derived from the game.

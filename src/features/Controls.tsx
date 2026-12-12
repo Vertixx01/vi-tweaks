@@ -154,7 +154,7 @@ export function Controls({ build }: { build: Build }) {
         )}
         {groups.map((g) => <section key={g} className="section" style={{ borderTop: 0, paddingBottom: 0 }}><h2>{g}</h2>{shown.filter((a) => a.group === g).map(row)}</section>)}
         {!shown.length && <Empty title="No action matches">Try a shorter search, or the name of a key.</Empty>}
-        <p className="dim small" style={{ marginTop: 18 }}>Kept in <span className="mono selectable">{view.file}</span>{!view.exists && ", which saving creates"}.</p>
+        <p className="dim small" style={{ marginTop: 18 }}>Kept in <span className="mono selectable" style={{ overflowWrap: "anywhere" }}>{view.file}</span>{!view.exists && ", which saving creates"}.</p>
       </div>
     </>
   );

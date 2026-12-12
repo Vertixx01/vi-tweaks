@@ -297,8 +297,8 @@ export function Builds() {
         {build ? (
           <div className="grow" style={{ display: "flex", flexDirection: "column", minHeight: 0 }}>
             <div className="row" style={{ padding: "14px 24px 12px", borderBottom: "1px solid var(--line)" }}>
-              <div className="grow">
-                <div className="row"><h2 className="plain" style={{ fontSize: 15 }}>{build.name}</h2><Tag tone={sureness[build.confidence].tone} tip={sureness[build.confidence].tip}>{sureness[build.confidence].text}</Tag></div>
+              <div className="grow" style={{ minWidth: 0 }}>
+                <div className="row"><h2 className="plain clip" title={build.name} style={{ fontSize: 15, minWidth: 0 }}>{build.name}</h2><Tag tone={sureness[build.confidence].tone} tip={sureness[build.confidence].tip}>{sureness[build.confidence].text}</Tag></div>
                 <p className="dim small clip">{build.family_name}{build.version && ` ${build.version}`}{build.note && `. ${build.note}`}</p>
               </div>
               <Segments label="Section" value={tab} change={setTab} choices={[{ value: "options", label: "Options" }, { value: "controls", label: "Controls" }, { value: "starting", label: "Starting" }, { value: "identity", label: "Identity" }, { value: "output", label: "Output" }]} />

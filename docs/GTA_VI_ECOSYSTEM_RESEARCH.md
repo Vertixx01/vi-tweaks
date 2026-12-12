@@ -92,6 +92,24 @@ Data folders differ as well. VODKA's launcher uses `%APPDATA%\app.skuza.vodka`, 
 One (`vicemods6-app`) is marked gone. One (`worldsmith-trainer-vi`) is on GitLab, not GitHub. Several have no licence,
 which means they cannot be redistributed.
 
+Where builds load mods from, as seen in their source or logs **[checked]**:
+
+| Build | Folder |
+|---|---|
+| VODKA, vi-tweaks build | `mods` beside the program |
+| LarpCity | `mods` in the install folder |
+| MiniXS | `%LOCALAPPDATA%\larp\mods` |
+| Darner | `%LOCALAPPDATA%\darner\mods`, only with `DARNER_MODS=1` |
+
+ViceHook loads the `.asi` files beside it itself.
+
+## Keys
+
+| Build | File |
+|---|---|
+| VODKA, vi-tweaks build | `bindings.ini`. VODKA's launcher uses the one in the game folder unless told otherwise; `vodka.exe` on its own uses the one beside it. `LARP_MNK_BINDINGS` names it |
+| LarpCity | `controls.ini`. Its keys count only with `profile = custom` |
+
 ## Limitations
 
 - Results vary with driver, VRAM, resolution and ray tracing. Community averages are not benchmarks.

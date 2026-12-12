@@ -20,9 +20,9 @@ build. It tunes builds that are already on the PC. It does not find, download or
 
 | Part | Job |
 |---|---|
-| `crates/vi-core` | Build and game detection, hardware, sensors, path checks, transactions, config, window control |
+| `crates/vi-core` | Build and game detection, hardware, sensors, path checks, transactions, saves, screens, config, window control |
 | `crates/vi-data` | The only code that goes online. Size limits, validation, snapshots that are replaced only by good data |
-| `crates/vi-adapters` | Option schemas, `settings.ini` editing, launch plans, recommendations |
+| `crates/vi-adapters` | Option schemas, `settings.ini` and key file editing, launch plans, recommendations, installed mods |
 | `crates/vi-shaders` | Shader caches, custom shader compiling and checking, build log reading |
 | `crates/vi-runtimes` | Pinned graphics libraries, SHA-256 and Windows signature checks |
 | `crates/vi-perf` | Recordings (SQLite), frame statistics, PresentMon |
@@ -53,6 +53,9 @@ data, and a version mismatch is refused.
 - Paths from archives and from the interface pass through `paths.rs`.
 - Community data is treated as text and numbers only. Links open in the browser after a check.
 - Downloads are pinned to one version and SHA-256. PresentMon is fetched only when the user agrees.
+- Once a day, unless going online is off, GitHub is asked for the newest release of each detected project. The answer is a
+  version and a link. Nothing is downloaded from it.
+- Saves are replaced as a whole set, after a backup. Mods are switched off by moving them to `mods.off`, never deleted.
 - VI Tweaks runs as a normal user. Raising NVIDIA's shader heap and PresentMon may need administrator rights.
 
 ## Data

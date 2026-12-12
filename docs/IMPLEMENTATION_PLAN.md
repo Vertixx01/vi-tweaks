@@ -21,6 +21,7 @@
 | 8 | Upscaling and Mod Hub | Install and rollback tested |
 | 9 | Performance | Percentiles correct on known data |
 | 10 | Overview, Settings, polish, full test pass | Final report |
+| 11 | Saves, keys, crash help, shader memory, screens, newer versions, mods on this PC | Tested on copies, never on real saves |
 
 All stages are built. What is left is testing that needs the game or other hardware:
 
@@ -28,6 +29,11 @@ All stages are built. What is left is testing that needs the game or other hardw
 - See HDR levels on an HDR display
 - Try AMD and Intel cards, and displays above 100% scaling
 - See DLSS, FSR and frame generation working in the game
+
+Stage 11 came from looking at what [AmericasLauncher](https://github.com/isaac-btw/AmericasLauncher) (commit `cfe2b5f`)
+offers. Only ideas were taken. None of its code is here, because many of its files are GPL-2.0-only, which cannot be
+combined with GPL-3.0-or-later. Key names and their checks follow VODKA, whose licence matches. Left out on purpose:
+installing builds or mods, and downloading other people's saves.
 
 `FEATURE_STATUS.md` records what is finished. A feature counts as done only after it has been run, not when it compiles.
 

@@ -57,7 +57,7 @@ function Installed({ views }: { views: ReactNode }) {
               </Setting>
             )) : <p className="muted">{mods.exists ? "Its mods folder is empty." : "It has no mods folder yet."}</p>}
             <div className="row"><Button small icon={FolderOpen} blocked={!mods.exists && "The folder does not exist yet"} onClick={() => void attempt("Explorer could not open it", () => reveal("mods", build.id))}>Open folder</Button><Button small icon={RefreshCw} onClick={load}>Read again</Button></div>
-            <p className="dim small">Looks in <span className="mono selectable">{mods.folder}</span></p>
+            <p className="dim small">Looks in <span className="mono selectable" style={{ overflowWrap: "anywhere" }}>{mods.folder}</span></p>
           </div>
         )}
       </div>
