@@ -16,7 +16,10 @@ pub struct RecordStart {
 /// Uses the build's own frame times when it reports them, otherwise PresentMon.
 #[tauri::command]
 pub async fn record_start(app: AppHandle, pid: u32, as_admin: bool) -> Result<RecordStart, String> {
+    // Starting takes a moment. Two at once would end each other's capture.
+    static STARTING: std::sync::Mutex<()> = std::sync::Mutex::new(());
     blocking(&app, move |s| {
+        let _one = STARTING.get();
         if s.recorder.get().is_some() {
             bail!("A recording is already running.");
         }

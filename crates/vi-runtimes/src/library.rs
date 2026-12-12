@@ -54,13 +54,25 @@ fn destination(l: &Library, build: &DetectedBuild, name: &str) -> PathBuf {
     existing.map(|c| c.path.clone()).unwrap_or_else(|| build.bin_dir.join(l.folder).join(name))
 }
 
+/// Variables builds use to find a library whose file name they never spell out.
+fn variables(id: &str) -> &'static [&'static str] {
+    match id {
+        "dlss" => &["LARP_DLSS_PATH", "DARNER_DLSS_PATH"],
+        "streamline" => &["LARP_STREAMLINE_DIR", "DARNER_STREAMLINE_DIR"],
+        "fsr" => &["LARP_FSR_PATH", "DARNER_FIDELITYFX_DIR"],
+        "xess" => &["LARP_XESS_PATH"],
+        "mfg" => &["LARP_MFG_UNLOCKER", "DARNER_MFG_UNLOCKER"],
+        _ => &[],
+    }
+}
+
 fn target(l: &Library, build: &DetectedBuild, vendor: Option<&str>) -> Target {
     let main = l.files.iter().find(|f| f.name.ends_with(".dll")).expect("every library has a DLL").name;
     let path = destination(l, build, main);
     let installed = path.is_file().then(|| read_pe_version_strings(&path).1.unwrap_or_else(|| "unknown version".into()));
     let dlls = || l.files.iter().filter(|f| f.name.ends_with(".dll"));
     let up_to_date = dlls().all(|f| sha256_file(&destination(l, build, f.name)).is_ok_and(|h| h.eq_ignore_ascii_case(f.sha256)));
-    let named = || read_exe(&build.exe_path).is_some_and(|i| dlls().any(|f| i.contains(f.name)));
+    let named = || variables(l.id).iter().any(|v| build.reads(v)) || read_exe(&build.exe_path).is_some_and(|i| dlls().any(|f| i.contains(f.name)));
     let blocked = if vendor.is_some_and(|v| !l.vendors.is_empty() && !l.vendors.contains(&v)) {
         Some(format!("{} only works on {} cards.", l.label, l.vendors.join(" or ").to_uppercase()))
     } else if installed.is_none() && !named() {
@@ -247,6 +259,15 @@ mod tests {
         assert!(target(&l, &b, Some("amd")).blocked.unwrap().contains("NVIDIA"));
         let x = target(&find("xess").unwrap(), &b, Some("nvidia"));
         assert!(x.blocked.unwrap().contains("never mentions"));
+    }
+
+    #[test]
+    fn libraries_found_through_a_variable_can_be_installed() {
+        let d = tempdir().unwrap();
+        let b = build(d.path(), b"MZ LARP_DLSS_PATH nvngx_dlssd.dll LARP_MFG_UNLOCKER ");
+        for (id, open) in [("dlss", true), ("dlss-rr", true), ("mfg", true), ("streamline", false), ("fsr", false)] {
+            assert_eq!(target(&find(id).unwrap(), &b, Some("nvidia")).blocked.is_none(), open, "{id}");
+        }
     }
 
     #[test]

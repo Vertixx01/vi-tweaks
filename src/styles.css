@@ -272,6 +272,7 @@ h3 { font: 600 13px/1.4 var(--font); }
 .toast.good > svg { color: var(--good); }
 .toast.bad > svg { color: var(--bad); }
 .toast p { color: var(--text-2); font-size: 12px; overflow-wrap: anywhere; user-select: text; }
+.toast b + button { margin-left: 10px; }
 .palette { top: 90px; translate: -50% 0; width: min(580px, calc(100vw - 48px)); }
 .palette input { width: 100%; height: 46px; padding: 0 18px; background: none; border: 0; border-bottom: 1px solid var(--line); font-size: 15px; outline: none; }
 .palette [role="listbox"] { max-height: 360px; overflow-y: auto; padding: 6px; }

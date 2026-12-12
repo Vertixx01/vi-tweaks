@@ -6,7 +6,7 @@ import { ago, duration, fixed, gb } from "@/lib/format";
 import { attempt, confirm, get, toast, useApp } from "@/lib/store";
 import type { Recording, RecordingInfo, SensorSample, Summary } from "@/lib/types";
 import { Button, Empty, Head, IconButton, Loading, Note, RightClick, Segments, Tag, Tip } from "@/ui";
-import { Legend, LineChart, valueAt, type Series } from "@/ui/charts";
+import { Legend, LineChart, steadyTop, valueAt, type Series } from "@/ui/charts";
 import { Dialog } from "@/ui/layers";
 
 const sourceText = { build: "Frame times reported by the build itself", hook: "Frame times from the VI Tweaks library", presentmon: "Frame times from Windows, read with PresentMon" };
@@ -20,8 +20,16 @@ const METRICS: Metric[] = [
   { label: "Longest", tip: "The single slowest frame.", read: (s) => s.worst_ms, digits: 0, unit: "ms", better: "less" },
 ];
 
+let starting = false;
+/** A second press while one is starting does nothing. */
+async function record(pid: number) {
+  if (starting) return;
+  starting = true;
+  try { await begin(pid); } finally { starting = false; }
+}
+
 /** Starts a recording, asking first for anything it needs. */
-async function record(pid: number, asAdmin = false): Promise<void> {
+async function begin(pid: number, asAdmin = false): Promise<void> {
   const r = await attempt("The recording did not start", () => call<{ needs: "presentmon" | "admin" | null }>("record_start", { pid, asAdmin }));
   if (!r?.needs) return;
   if (r.needs === "presentmon") {
@@ -29,13 +37,13 @@ async function record(pid: number, asAdmin = false): Promise<void> {
       title: "This build does not report frame times", action: "Download and record",
       body: <div className="stack"><p>VI Tweaks can use PresentMon instead, a free tool by Intel that reads them from Windows without touching the game.</p><p>Version 2.6.1 comes from its GitHub release page and has to match a SHA-256 recorded in VI Tweaks. It is kept in VI Tweaks' own folder.</p></div>,
     });
-    if (yes && (await attempt("PresentMon was not downloaded", async () => { await call("install_presentmon"); return true; }))) return record(pid);
+    if (yes && (await attempt("PresentMon was not downloaded", async () => { await call("install_presentmon"); return true; }))) return begin(pid);
   } else {
     const yes = await confirm({
       title: "Windows wants permission for this", action: "Ask Windows",
-      body: <p>Reading frame times this way needs administrator rights. Only PresentMon runs with them, and only while you record. Adding your account to Windows' Performance Log Users group avoids the question next time.</p>,
+      body: <p>Reading frame times this way needs administrator rights. Only PresentMon runs with them. It ends when the game closes, or after 30 minutes. Adding your account to Windows' Performance Log Users group avoids the question next time.</p>,
     });
-    if (yes) return record(pid, true);
+    if (yes) return begin(pid, true);
   }
 }
 
@@ -90,6 +98,7 @@ function One({ r }: { r: Recording }) {
     memory: [{ name: "Card memory", color: "var(--series-1)", points: sensor(r.sensors, "vram_mb", 1 / 1024) }],
     heat: [{ name: "Card temperature", color: "var(--series-1)", points: sensor(r.sensors, "gpu_temp") }],
   }), [r]);
+  const top = useMemo(() => steadyTop(r.frames_ms), [r]);
   const end = Math.max(r.summary.seconds, 1);
   const c = r.conditions;
   const shared = { end, cursor, setCursor };
@@ -103,7 +112,7 @@ function One({ r }: { r: Recording }) {
       {r.summary.seconds < 30 && <div style={{ marginTop: 12 }}><Note>Only {Math.round(r.summary.seconds)} seconds long. A minute or more in the same place gives steadier numbers.</Note></div>}
       {r.missed > 0 && <div style={{ marginTop: 12 }}><Note tone="warn">{r.missed.toLocaleString()} frames went by unrecorded, so the lows may look better than they were.</Note></div>}
       <div style={{ marginTop: 10 }}>
-        <Panel title="Time per frame" series={charts.frames} unit="ms" digits={1} height={190} {...shared} />
+        <Panel title="Time per frame" series={charts.frames} unit="ms" digits={1} height={190} top={top} {...shared} />
         <Panel title="Load" series={charts.load} unit="%" top={100} {...shared} />
         <Panel title="Card memory" series={charts.memory} unit="GB" digits={1} {...shared} />
         <Panel title="Card temperature" series={charts.heat} unit="°C" {...shared} />

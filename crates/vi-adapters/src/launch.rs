@@ -36,6 +36,19 @@ fn text(p: &Path) -> String {
     p.display().to_string()
 }
 
+/// The MFG Unlocker's file, for builds that want its path here. Other builds read the same variable as an on/off
+/// switch and have a second one for the file; those look in their own `mfg` folder. It needs Streamline, and must stay
+/// out when XeSS makes the extra frames.
+fn mfg_unlocker(build: &DetectedBuild) -> Option<PathBuf> {
+    build.component("streamline")?;
+    let file = build.component("mfg")?.path.clone();
+    if read_exe(&build.exe_path)?.contains("LARP_MFG_UNLOCKER_DLL") {
+        return None;
+    }
+    let xess = crate::build_settings(build).is_ok_and(|s| s.options.iter().any(|o| o.def.key == "frame_generator" && o.current == "xess"));
+    (!xess).then_some(file)
+}
+
 pub fn build_launch_plan(build: &DetectedBuild, game_exe: &Path, options: &LaunchOptions, inputs: &LaunchInputs) -> Result<LaunchPlan> {
     let series_s = options.console == "series-s";
     let mut args: Vec<String> = Vec::new();
@@ -94,6 +107,9 @@ pub fn build_launch_plan(build: &DetectedBuild, game_exe: &Path, options: &Launc
         let folder = |id: &str| build.component(id).and_then(|c| c.path.parent()).map(Path::to_path_buf);
         set("LARP_DLSS_PATH", folder("dlss"));
         set("LARP_FSR_PATH", folder("fsr"));
+        set("LARP_XESS_PATH", folder("xess").or_else(|| folder("xess-fg")));
+        set("LARP_STREAMLINE_DIR", folder("streamline"));
+        set("LARP_MFG_UNLOCKER", mfg_unlocker(build));
     }
     if let Some(link) = &inputs.link {
         env.insert("VITWEAKS_LINK".into(), link.clone());
@@ -179,6 +195,30 @@ mod tests {
         assert_eq!(p.env.keys().collect::<Vec<_>>(), ["LARP_CACHE_DIR", "VITWEAKS_LINK"]);
         assert_eq!(p.env["LARP_CACHE_DIR"], d.path().join("cache").display().to_string());
         assert!(p.notes[0].contains("does not load add-on DLLs"));
+    }
+
+    #[test]
+    fn libraries_beside_the_build_are_passed_on() {
+        let start = |exe: &[u8], settings: &str| {
+            let (d, _) = build("vodka.exe", exe, "");
+            for f in ["streamline/sl.interposer.dll", "mfg/MFGUnlocker.dll", "xess/libxess.dll"] {
+                let p = d.path().join(f);
+                std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+                std::fs::write(p, b"MZ").unwrap();
+            }
+            std::fs::create_dir_all(d.path().join("data/7952987A")).unwrap();
+            std::fs::write(d.path().join("data/7952987A/settings.ini"), settings).unwrap();
+            let b = vi_core::discovery::inspect_runner_exe(&d.path().join("vodka.exe"), None).unwrap();
+            build_launch_plan(&b, Path::new("g.exe"), &Default::default(), &Default::default()).unwrap().env
+        };
+        let names = "MZ VODKA-BUILD-ID: frame_generator LARP_STREAMLINE_DIR LARP_XESS_PATH LARP_MFG_UNLOCKER ";
+        let env = start(names.as_bytes(), "");
+        assert!(env["LARP_STREAMLINE_DIR"].ends_with("streamline") && env["LARP_XESS_PATH"].ends_with("xess"));
+        assert!(env["LARP_MFG_UNLOCKER"].ends_with("MFGUnlocker.dll"));
+        let switch = format!("{names}LARP_MFG_UNLOCKER_DLL ");
+        assert!(!start(switch.as_bytes(), "").contains_key("LARP_MFG_UNLOCKER"), "here the variable is a switch");
+        let env = start(names.as_bytes(), "[picture]\r\nframe_generator = xess\r\n");
+        assert!(!env.contains_key("LARP_MFG_UNLOCKER"), "XeSS makes the frames");
     }
 
     #[test]

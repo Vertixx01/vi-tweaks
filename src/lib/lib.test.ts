@@ -1,8 +1,14 @@
 import { describe, expect, it } from "vitest";
 import hlsl from "../../shaders/grade.hlsli?raw";
-import { thin, niceTicks, valueAt } from "@/ui/charts";
+import { steadyTop, thin, niceTicks, valueAt } from "@/ui/charts";
 import { ago, bytes, duration, fixed, known, percent } from "./format";
 import { nitsToPq, pqToNits, tone, translate } from "./grade";
+
+describe("frame chart scale", () => {
+  const frames = (...odd: number[]) => [...Array.from({ length: 5000 }, () => 8), ...odd];
+  it("is not set by one very long frame", () => expect(steadyTop(frames(722))).toBeLessThan(100));
+  it("is left alone when everything fits", () => expect(steadyTop(frames(40))).toBeUndefined());
+});
 
 describe("numbers", () => {
   it("never turns a missing value into a number", () => {

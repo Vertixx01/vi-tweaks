@@ -53,6 +53,14 @@ export const valueAt = (points: [number, number][], t: number): number | null =>
 export interface Series { name: string; color: string; points: [number, number][] }
 
 /** Lines over time with a crosshair. `cursor` is shared between stacked charts so they read as one. */
+/** A scale that keeps ordinary frames readable when a few are far longer. Undefined when everything fits anyway. */
+export function steadyTop(values: number[]): number | undefined {
+  if (values.length < 100) return undefined;
+  const sorted = [...values].sort((a, b) => a - b);
+  const usual = Math.max(33, sorted[Math.floor((sorted.length - 1) * 0.999)] * 1.3);
+  return sorted[sorted.length - 1] > usual * 2 ? usual : undefined;
+}
+
 export function LineChart({ series, height = 150, unit, digits = 1, xMax, top, cursor, setCursor, label, xLabel }: {
   series: Series[]; height?: number; unit: string; digits?: number; xMax?: number; top?: number; cursor?: number | null;
   setCursor?: (t: number | null) => void; label: string; xLabel?: (x: number) => string;
@@ -61,7 +69,8 @@ export function LineChart({ series, height = 150, unit, digits = 1, xMax, top, c
   const [own, setOwn] = useState<number | null>(null);
   const at = cursor === undefined ? own : cursor;
   const move = setCursor ?? setOwn;
-  const pad = { l: 44, r: 12, t: 8, b: 20 };
+  const over = top !== undefined && series.some((s) => s.points.some((p) => p[1] > niceTicks(top).at(-1)!));
+  const pad = { l: 44, r: 12, t: over ? 20 : 8, b: 20 };
   const w = Math.max(0, width - pad.l - pad.r);
   const h = height - pad.t - pad.b;
   const { endX, ticks, paths } = useMemo(() => {
@@ -73,9 +82,17 @@ export function LineChart({ series, height = 150, unit, digits = 1, xMax, top, c
     const y = (v: number) => pad.t + h - (Math.min(v, yMax) / yMax) * h;
     const paths = series.map((s) => thin(s.points, Math.max(50, Math.floor(w / 2))).map((p, i) => `${i ? "L" : "M"}${x(p[0]).toFixed(1)},${y(p[1]).toFixed(1)}`).join(""));
     return { endX, ticks, paths };
-  }, [series, w, h, xMax, top]);
+  }, [series, w, h, xMax, top, pad.t]);
   const yMax = ticks[ticks.length - 1];
   const x = (t: number) => pad.l + (t / endX) * w;
+  // Peaks above the scale, tallest first, leaving out any whose label would touch a taller one's.
+  const peaks = useMemo(() => {
+    const kept: [number, number][] = [];
+    for (const p of over ? series.flatMap((s) => s.points.filter((q) => q[1] > yMax)).sort((a, b) => b[1] - a[1]) : []) {
+      if (kept.every((k) => Math.abs(k[0] - p[0]) * (w / endX) > 56)) kept.push(p);
+    }
+    return kept;
+  }, [series, over, yMax, w, endX]);
   const near = (s: Series) => {
     if (at === null || !s.points.length || at > (s.points.at(-1)?.[0] ?? 0) + endX * 0.02) return null;
     return s.points[nearest(s.points, at)];
@@ -91,6 +108,7 @@ export function LineChart({ series, height = 150, unit, digits = 1, xMax, top, c
           {ticks.map((t) => <g key={t}><line className="grid" x1={pad.l} x2={pad.l + w} y1={pad.t + h - (t / yMax) * h} y2={pad.t + h - (t / yMax) * h} /><text x={pad.l - 8} y={pad.t + h - (t / yMax) * h + 4} textAnchor="end">{t}</text></g>)}
           {xt.map((t) => <text key={t} x={x(t)} y={height - 4} textAnchor={t === 0 ? "start" : "middle"}>{xLabel ? xLabel(t) : t >= 120 ? `${Math.floor(t / 60)}:${String(Math.round(t % 60)).padStart(2, "0")}` : `${t}s`}</text>)}
           {paths.map((d, i) => <path key={series[i].name} d={d} fill="none" stroke={series[i].color} strokeWidth={1.5} strokeLinejoin="round" />)}
+          {peaks.map((p) => <text key={p[0]} x={Math.min(x(p[0]), pad.l + w - 24)} y={12} textAnchor="middle" style={{ fill: "var(--text)" }}>{fixed(p[1], 0)} {unit}</text>)}
           {at !== null && <line className="cross" x1={x(at)} x2={x(at)} y1={pad.t} y2={pad.t + h} />}
           {at !== null && series.map((s) => { const p = near(s); return p && <circle key={s.name} cx={x(p[0])} cy={pad.t + h - (Math.min(p[1], yMax) / yMax) * h} r={4} fill={s.color} stroke="var(--bg)" strokeWidth={2} />; })}
         </svg>

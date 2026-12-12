@@ -27,7 +27,7 @@ All stages are built. What is left is testing that needs the game or other hardw
 - Start the vi-tweaks build and check its picture controls in the game
 - See HDR levels on an HDR display
 - Try AMD and Intel cards, and displays above 100% scaling
-- Run a PresentMon capture and one library install from start to finish
+- See DLSS, FSR and frame generation working in the game
 
 `FEATURE_STATUS.md` records what is finished. A feature counts as done only after it has been run, not when it compiles.
 

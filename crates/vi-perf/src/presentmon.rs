@@ -14,6 +14,9 @@ pub const VERSION: &str = "2.6.1";
 pub const URL: &str = "https://github.com/GameTechDev/PresentMon/releases/download/v2.6.1/PresentMon-2.6.1-x64.exe";
 pub const SHA256: &str = "809C339627136CB618B1C702A330045614D90BED42A9A4C74F0D817D8142845A";
 
+/// An elevated capture runs at most this long.
+const ELEVATED_SECONDS: u32 = 1800;
+
 pub fn exe_path() -> PathBuf {
     app_data_root().join("tools").join(format!("PresentMon-{VERSION}-x64.exe"))
 }
@@ -112,9 +115,18 @@ impl PresentMon {
     }
 
     fn start_elevated(pid: u32) -> Result<Output> {
-        let path = app_data_root().join("tools").join(format!("frames-{pid}.csv"));
-        let _ = std::fs::remove_file(&path);
+        let dir = app_data_root().join("tools");
+        // An earlier one may still be writing, so each run gets its own file. Files nobody holds open are cleared here.
+        for old in std::fs::read_dir(&dir).into_iter().flatten().flatten() {
+            if old.file_name().to_string_lossy().starts_with("frames-") {
+                let _ = std::fs::remove_file(old.path());
+            }
+        }
+        let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis());
+        let path = dir.join(format!("frames-{pid}-{now}.csv"));
         let mut args = session_args(pid);
+        // Without administrator rights we cannot end it ourselves, so it has to end on its own.
+        args.extend(["--timed".into(), ELEVATED_SECONDS.to_string(), "--terminate_after_timed".into()]);
         args.extend(["--output_file".into(), format!("\"{}\"", path.display())]);
         // Values travel in the environment so none of their text is run as a script.
         let status = quiet("powershell.exe")

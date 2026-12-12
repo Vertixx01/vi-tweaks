@@ -157,6 +157,18 @@ describe("recordings", () => {
     expect(await screen.findByText(/Recorded with the same setup/)).toBeTruthy();
     expect((await screen.findAllByText(/better/)).length).toBeGreaterThan(0);
   });
+  it("starts only one recording when pressed twice", async () => {
+    let finish = (_: unknown) => {};
+    reply("record_start", () => new Promise((r) => { finish = r; }));
+    set({ live: running("sample-a") });
+    await open("performance");
+    const before = calls("record_start").length;
+    const button = await screen.findByRole("button", { name: "Record" });
+    fireEvent.click(button);
+    fireEvent.click(button);
+    expect(calls("record_start").length - before).toBe(1);
+    await act(async () => finish({ needs: null }));
+  });
   it("asks before fetching PresentMon, and does not when told no", async () => {
     reply("record_start", () => ({ needs: "presentmon" }));
     set({ live: running("sample-a") });
