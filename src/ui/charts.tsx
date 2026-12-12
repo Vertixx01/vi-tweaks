@@ -110,7 +110,7 @@ export function LineChart({ series, height = 150, unit, digits = 1, xMax, top, c
           {paths.map((d, i) => <path key={series[i].name} d={d} fill="none" stroke={series[i].color} strokeWidth={1.5} strokeLinejoin="round" />)}
           {peaks.map((p) => <text key={p[0]} x={Math.min(x(p[0]), pad.l + w - 24)} y={12} textAnchor="middle" style={{ fill: "var(--text)" }}>{fixed(p[1], 0)} {unit}</text>)}
           {at !== null && <line className="cross" x1={x(at)} x2={x(at)} y1={pad.t} y2={pad.t + h} />}
-          {at !== null && series.map((s) => { const p = near(s); return p && <circle key={s.name} cx={x(p[0])} cy={pad.t + h - (Math.min(p[1], yMax) / yMax) * h} r={4} fill={s.color} stroke="var(--bg)" strokeWidth={2} />; })}
+          {at !== null && series.map((s) => { const p = near(s); return p && <circle key={s.name} cx={x(p[0])} cy={pad.t + h - (Math.min(p[1], yMax) / yMax) * h} r={4} fill={s.color} stroke="var(--bg-solid)" strokeWidth={2} />; })}
         </svg>
       )}
       {at !== null && own !== null && (
