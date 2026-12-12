@@ -1,12 +1,13 @@
 import { Copy, Ellipsis, FolderOpen, Play, Plus, RefreshCw, ScrollText } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { chooseBuild } from "@/app/frame";
-import { copy, startBlocked, startBuild } from "@/lib/actions";
+import { consoles, copy, startBlocked, startBuild } from "@/lib/actions";
 import { call, openUrl, reveal } from "@/lib/api";
 import { sentence } from "@/lib/format";
 import { attempt, editConfig, launchFor, review, runningFor, scan, set, toast, useApp, useBuild } from "@/lib/store";
 import type { Build, BuildDetail, LogReport, Option, Plan, Report, Start } from "@/lib/types";
 import { Button, Empty, Head, IconButton, Loading, Menu, Note, RightClick, SearchBox, Segments, Select, Setting, Switch, Tag } from "@/ui";
+import { OutputLog } from "@/ui/log";
 import { keyOf, OptionRow, SaveEdits, useEdits } from "./options";
 
 const sureness: Record<Build["confidence"], { tone: "good" | "warn" | "info"; text: string; tip: string }> = {
@@ -73,7 +74,7 @@ function Starting({ build, detail }: { build: Build; detail: BuildDetail }) {
   return (
     <div className="split-main" style={{ padding: "10px 24px 24px" }}>
       <Setting title="Console to act as" about="Series S lowers the game's own quality targets and needs less graphics memory.">
-        <Segments label="Console to act as" value={options.console} change={(console) => change({ console })} choices={[{ value: "series-x", label: "Series X" }, { value: "series-s", label: "Series S" }]} />
+        <Segments label="Console to act as" value={options.console} change={(console) => change({ console })} choices={consoles} />
       </Setting>
       <Setting title="Fill the screen without a border" about="Applied once the game window appears. Switching to other windows stays quick.">
         <Switch label="Fill the screen without a border" on={options.borderless} change={(borderless) => change({ borderless })} />
@@ -169,26 +170,30 @@ function Leftovers({ build }: { build: Build }) {
 }
 
 function Output({ build }: { build: Build }) {
+  const running = useApp((s) => !!runningFor(s, build.id));
   const [text, setText] = useState<string | null>();
   const [report, setReport] = useState<LogReport | null>();
   const load = useCallback(() => {
     void attempt("The output could not be read", () => call<string | null>("build_output", { buildId: build.id })).then((t) => setText(t ?? null));
     void attempt("The log could not be read", () => call<LogReport | null>("log_report", { buildId: build.id })).then((r) => setReport(r ?? null));
   }, [build.id]);
-  useEffect(load, [load]);
+  useEffect(load, [load, running]);
+  useEffect(() => {
+    if (!running) return;
+    const t = setInterval(() => void call<string | null>("build_output", { buildId: build.id }).then(setText, () => {}), 3000);
+    return () => clearInterval(t);
+  }, [running, build.id]);
   if (text === undefined || report === undefined) return <Loading>Reading logs</Loading>;
   return (
-    <div className="split-main" style={{ padding: "0 24px 24px" }}>
-      <section className="section">
-        <div className="row between"><h2 className="plain">Known problems in the newest log</h2><div className="row"><Button small icon={RefreshCw} onClick={load}>Read again</Button>{build.paths.logs && <Button small icon={ScrollText} onClick={() => void attempt("Explorer could not open it", () => reveal("logs", build.id))}>Open logs</Button>}</div></div>
-        {!report ? <p className="muted">This build has not written a log yet.</p> : report.problems.length ? (
-          <div className="stack" style={{ marginTop: 8 }}>{report.problems.map((p) => <Note key={p.title} tone="warn"><b>{p.title}</b>{p.count > 1 && <span className="dim"> {p.count} times</span>}<p>{p.advice}</p><code className="selectable dim" style={{ overflowWrap: "anywhere" }}>{p.line}</code></Note>)}</div>
-        ) : <p className="muted">None of the problems VI Tweaks knows about.{report.partial && " Only the end of the log was read, because it is very large."}</p>}
-      </section>
-      <section className="section">
-        <h2>Printed by the last start from VI Tweaks</h2>
-        {text ? <pre className="note mono selectable" style={{ display: "block", whiteSpace: "pre-wrap", overflowWrap: "anywhere", maxHeight: 420, overflowY: "auto" }}>{text}</pre> : <p className="muted">Nothing yet. Output shows up here after you start this build from VI Tweaks.</p>}
-      </section>
+    <div className="output">
+      {report && report.problems.length > 0 && (
+        <div className="problems stack">{report.problems.map((p) => <Note key={p.title} tone="warn"><b>{p.title}</b>{p.count > 1 && <span className="dim"> {p.count} times</span>}<p>{p.advice}</p><code className="selectable dim" style={{ overflowWrap: "anywhere" }}>{p.line}</code></Note>)}</div>
+      )}
+      <div className="row between" style={{ flex: "none" }}>
+        <p className="muted">{running ? "Printed since this start. Keeps up while the build runs." : text ? "Printed by the last start from VI Tweaks." : "Output shows up here after you start this build from VI Tweaks."}{report && !report.problems.length && " No known problems in its newest log."}</p>
+        <div className="row"><Button small icon={RefreshCw} onClick={load}>Read again</Button>{build.paths.logs && <Button small icon={ScrollText} onClick={() => void attempt("Explorer could not open it", () => reveal("logs", build.id))}>Open logs</Button>}</div>
+      </div>
+      {text && <OutputLog text={text} />}
     </div>
   );
 }
@@ -201,7 +206,9 @@ export function Builds() {
   const running = useApp((s) => s.live.running);
   const launch = useApp((s) => s.config.launch);
   const build = useBuild();
-  const [tab, setTab] = useState<Tab>("options");
+  const asked = useApp((s) => s.showOutput);
+  const [tab, setTab] = useState<Tab>(asked ? "output" : "options");
+  useEffect(() => { if (asked) { setTab("output"); set({ showOutput: false }); } }, [asked]);
   const [detail, setDetail] = useState<BuildDetail | null>(null);
   const [error, setError] = useState<string | null>(null);
   const load = useCallback(() => {
@@ -226,7 +233,8 @@ export function Builds() {
         <div role="list" aria-label="Builds" style={{ width: 272, flex: "none", overflowY: "auto", borderRight: "1px solid var(--line)" }}>
           {report.builds.map((b) => (
             <RightClick key={b.id} items={[
-              { label: "Use and start", icon: Play, blocked: !!running.length, run: () => { chooseBuild(b.id); void startBuild(b); } },
+              ...consoles.map((c) => ({ label: `Start as ${c.label}`, icon: Play, blocked: !!running.length || b.launch === "none", run: () => { chooseBuild(b.id); void startBuild(b, c.value); } })),
+              "-",
               { label: "Show in Explorer", icon: FolderOpen, run: () => void attempt("Explorer could not open it", () => reveal("build", b.id)) },
               { label: "Copy path", icon: Copy, run: () => void copy(b.exe_path) },
             ]}>

@@ -31,7 +31,16 @@ pub struct Plan {
     pub allowed: Vec<PathBuf>,
     pub changes: Vec<Change>,
     /// Must not be running when the change is made.
-    pub idle: Option<PathBuf>,
+    pub idle: Vec<PathBuf>,
+    pub saves: Option<ReplaceSaves>,
+}
+
+/// A change that replaces a build's saves. They are backed up first, and must still be the ones the user saw.
+pub struct ReplaceSaves {
+    pub dir: PathBuf,
+    pub digest: String,
+    pub build_id: String,
+    pub build_name: String,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -80,6 +89,9 @@ impl AppState {
             .and_then(|b| serde_json::from_slice::<DiscoveryReport>(&b).ok())
             .map(|mut r| {
                 r.builds.retain(|b| b.exe_path.is_file());
+                for b in &mut r.builds {
+                    b.refresh_paths();
+                }
                 r.games.retain(|g| g.game_exe.is_file());
                 r
             })
@@ -101,7 +113,17 @@ impl AppState {
     }
 
     pub fn build(&self, id: &str) -> Result<DetectedBuild> {
-        self.report.get().builds.iter().find(|b| b.id == id).cloned().context("That build is no longer in the list. Scan again.")
+        let (build, changed) = {
+            let mut report = self.report.get();
+            let b = report.builds.iter_mut().find(|b| b.id == id).context("That build is no longer in the list. Scan again.")?;
+            let changed = b.refresh_paths();
+            (b.clone(), changed)
+        };
+        if changed {
+            let report = self.report.get().clone();
+            self.keep_report(report)?;
+        }
+        Ok(build)
     }
 
     pub fn hardware(&self) -> Result<HardwareReport> {

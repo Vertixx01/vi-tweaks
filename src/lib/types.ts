@@ -53,6 +53,7 @@ export interface Config {
   launch: Record<string, LaunchOptions>;
   build_overrides: Record<string, BuildOverride>;
   saved_mods: string[];
+  back_up_saves: boolean;
 }
 
 export interface Evidence { family: string; detail: string; weight: number }
@@ -222,7 +223,7 @@ export interface HistoryEntry {
   created_at: string;
   state: "applying" | "applied";
   files: { path: string; before_sha256: string | null; after_sha256: string | null }[];
-  conflicts: { path: string; reason: string }[];
+  conflicts: { path: string; reason: string; stops: boolean }[];
 }
 
 export interface Recommendation {
@@ -321,6 +322,23 @@ export interface Library {
 export interface OwnLibrary {
   file: { name: string; version: string | null; signature: { valid: boolean; signer: string | null }; sha256: string; destination: string };
   plan: Plan;
+}
+
+export interface SaveSet {
+  slots: { id: string; name: string | null; autosave: boolean; saved_unix: number | null; bytes: number }[];
+  bytes: number;
+  newest_unix: number | null;
+  players: string[];
+  damaged: string[];
+  digest: string;
+}
+export interface BuildSaves {
+  build_id: string;
+  set: SaveSet | null;
+  problem: string | null;
+  shared_with: string[];
+  aside: SaveSet | null;
+  backups: { id: string; build_name: string; created_at: string; reason: "asked" | "before-replace" | "before-start"; set: SaveSet }[];
 }
 
 export interface CacheView {

@@ -1,7 +1,7 @@
 /** Things more than one page can start. */
 import { call } from "./api";
-import { activeBuild, attempt, confirm, get, go, runningFor, set, toast } from "./store";
-import type { Build } from "./types";
+import { activeBuild, attempt, confirm, editConfig, get, go, launchFor, runningFor, set, toast } from "./store";
+import type { Build, LaunchOptions } from "./types";
 
 /** Why the build cannot be started right now, or null. */
 export function startBlocked(build: Build | null): string | null {
@@ -13,10 +13,20 @@ export function startBlocked(build: Build | null): string | null {
   return null;
 }
 
-export async function startBuild(build = activeBuild(get())) {
+export const consoles: { value: LaunchOptions["console"]; label: string; about: string }[] = [
+  { value: "series-x", label: "Series X", about: "Sharper picture, more graphics memory" },
+  { value: "series-s", label: "Series S", about: "Lighter, for cards with less memory" },
+];
+export const consoleName = (c: LaunchOptions["console"]) => consoles.find((x) => x.value === c)!.label;
+
+/** Starts a build. Naming a console also makes it this build's choice for next time. */
+export async function startBuild(build = activeBuild(get()), console?: LaunchOptions["console"]) {
   if (!build || startBlocked(build)) return;
+  if (console && console !== launchFor(get().config, build.id).console) {
+    await editConfig((c) => ({ ...c, launch: { ...c.launch, [build.id]: { ...launchFor(c, build.id), console } } }));
+  }
   const r = await attempt(`${build.name} did not start`, () => call<{ pid: number; notes: string[] }>("launch", { buildId: build.id }));
-  if (r) toast("good", `${build.name} is starting`, r.notes.join(" ") || undefined, { label: "Show its output", run: () => go("builds") });
+  if (r) toast("good", `${build.name} is starting as ${consoleName(launchFor(get().config, build.id).console)}`, r.notes.join(" ") || undefined, { label: "Show its output", run: () => { set({ showOutput: true }); go("builds"); } });
 }
 
 export async function stopBuild(pid: number, name: string, ours: boolean) {

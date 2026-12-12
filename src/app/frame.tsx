@@ -3,11 +3,11 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 import { Bell, Check, ChevronDown, Circle, Copy, Minus, PanelLeft, Play, Search, Square, X } from "lucide-react";
 import { DropdownMenu as DM, Popover } from "radix-ui";
 import { useEffect, useState } from "react";
-import { startBlocked, startBuild, stopBuild, stopRecording } from "@/lib/actions";
+import { consoleName, consoles, startBlocked, startBuild, stopBuild, stopRecording } from "@/lib/actions";
 import { inApp, on } from "@/lib/api";
 import { ago, duration, fixed, gb, known } from "@/lib/format";
-import { editConfig, go, runningFor, set, useApp, useBuild } from "@/lib/store";
-import type { Sourced } from "@/lib/types";
+import { editConfig, go, launchFor, runningFor, set, useApp, useBuild } from "@/lib/store";
+import type { LaunchOptions, Sourced } from "@/lib/types";
 import { Button, IconButton, Tip } from "@/ui";
 import { Trace } from "@/ui/charts";
 import { PAGES } from "./pages";
@@ -149,6 +149,8 @@ export function Strip() {
   const [busy, setBusy] = useState(false);
   const [used, total] = [known(sensors?.vram_used_mb), known(sensors?.vram_total_mb)];
   const blocked = startBlocked(build);
+  const console = useApp((s) => (build && build.launch !== "none" ? launchFor(s.config, build.id).console : null));
+  const start = async (as?: LaunchOptions["console"]) => { setBusy(true); await startBuild(undefined, as); setBusy(false); };
   return (
     <footer className="strip" aria-label="Live readings">
       {run ? (
@@ -166,7 +168,24 @@ export function Strip() {
         </Button>
       )}
       {run ? <Button icon={Square} onClick={() => void stopBuild(run.pid, run.build_name, run.ours)}>Stop</Button> : (
-        <Button kind="primary" icon={Play} busy={busy} blocked={blocked} onClick={async () => { setBusy(true); await startBuild(); setBusy(false); }}>Start</Button>
+        <div className="joined">
+          <Button kind="primary" icon={Play} busy={busy} blocked={blocked} onClick={() => void start()}>{console ? `Start as ${consoleName(console)}` : "Start"}</Button>
+          {!blocked && (
+            <DM.Root>
+              <DM.Trigger asChild><Button kind="primary" icon={ChevronDown} aria-label="Choose the console to start as" /></DM.Trigger>
+              <DM.Portal>
+                <DM.Content className="menu" align="end" side="top" sideOffset={6} collisionPadding={8}>
+                  {consoles.map((c) => (
+                    <DM.Item key={c.value} className="menu-item" onSelect={() => void start(c.value)}>
+                      <Play aria-hidden /><span className="grow"><b>Start as {c.label}</b><span className="dim small" style={{ display: "block" }}>{c.about}</span></span>
+                      {c.value === console && <Check aria-label="Used last" />}
+                    </DM.Item>
+                  ))}
+                </DM.Content>
+              </DM.Portal>
+            </DM.Root>
+          )}
+        </div>
       )}
     </footer>
   );

@@ -5,7 +5,7 @@ import type {
 } from "./types";
 
 export type Page =
-  | "overview" | "builds" | "community" | "picture" | "hdr" | "optimize" | "upscaling" | "shaders" | "performance" | "mods"
+  | "overview" | "builds" | "community" | "picture" | "hdr" | "optimize" | "upscaling" | "shaders" | "performance" | "saves" | "mods"
   | "history" | "settings";
 
 export interface Toast { id: number; tone: "good" | "bad" | "info"; title: string; body?: string; at: number; action?: { label: string; run: () => void } }
@@ -41,15 +41,17 @@ interface State {
   ask: Ask | null;
   /** Text another page asked the options list to show. */
   find: string;
+  /** Asks the Builds page to open on the output. */
+  showOutput: boolean;
   /** Set when a recording is saved, so the Performance page can open it. */
   lastRecording: number | null;
-  plan: { plan: Plan; note?: React.ReactNode; resolve: (done: boolean) => void } | null;
+  plan: { plan: Plan; note?: React.ReactNode; done?: [title: string, body?: string]; resolve: (done: boolean) => void } | null;
 }
 
 let state = {
   ready: false, failed: null, version: "", page: "overview", families: [], hardware: null, sensors: null,
   live: { running: [], recording: null }, trace: [], scanning: false, community: null, communityBusy: false, jobs: {}, toasts: [],
-  log: [], unread: 0, find: "", lastRecording: null, ask: null, plan: null, report: { games: [], builds: [], scanned_roots: [], missing_roots: [] },
+  log: [], unread: 0, find: "", showOutput: false, lastRecording: null, ask: null, plan: null, report: { games: [], builds: [], scanned_roots: [], missing_roots: [] },
 } as unknown as State;
 
 const listeners = new Set<() => void>();
@@ -88,13 +90,13 @@ export async function attempt<T>(what: string, run: () => Promise<T>): Promise<T
 export const confirm = (a: Omit<Ask, "resolve">) => new Promise<boolean>((resolve) => set({ ask: { ...a, resolve } }));
 
 /** Shows exactly which files would change, and applies the plan only on a yes. */
-export function review(plan: Plan, note?: React.ReactNode): Promise<boolean> {
+export function review(plan: Plan, note?: React.ReactNode, done?: [title: string, body?: string]): Promise<boolean> {
   if (plan.files.every((f) => f.action === "unchanged")) {
     void call("drop_plan", { token: plan.token });
     toast("info", "Nothing to change", "The files already have this content.");
     return Promise.resolve(false);
   }
-  return new Promise((resolve) => set({ plan: { plan, note, resolve } }));
+  return new Promise((resolve) => set({ plan: { plan, note, done, resolve } }));
 }
 
 export const go = (page: Page) => set({ page });
@@ -153,9 +155,11 @@ export async function begin() {
   });
   void on<JobEvent>("job", (j) => set({ jobs: { ...state.jobs, [j.job]: j } }));
   void on<{ build_name: string; code: number | null; ours: boolean; seconds: number }>("build-ended", (e) => {
+    // Its first run makes files VI Tweaks could not have seen before.
+    void call<Start>("start").then((s) => set({ report: s.report }), () => {});
     if (e.ours && e.code) {
       toast("bad", `${e.build_name} stopped with code ${e.code}`, e.seconds < 20 ? "It closed soon after starting. Its output may say why." : undefined, {
-        label: "Open Builds", run: () => go("builds"),
+        label: "Show its output", run: () => { set({ showOutput: true }); go("builds"); },
       });
     } else toast("info", `${e.build_name} closed`);
   });

@@ -8,6 +8,7 @@ pub mod pe;
 pub mod probe;
 pub mod process;
 pub mod registry;
+pub mod saves;
 pub mod sensors;
 pub mod sourced;
 pub mod transaction;

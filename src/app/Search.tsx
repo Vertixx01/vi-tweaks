@@ -1,6 +1,6 @@
 import { Dialog as D } from "radix-ui";
 import { useEffect, useMemo, useState } from "react";
-import { startBlocked, startBuild } from "@/lib/actions";
+import { consoles, startBlocked, startBuild } from "@/lib/actions";
 import { call } from "@/lib/api";
 import { get, go, loadCommunity, scan, set } from "@/lib/store";
 import type { BuildDetail } from "@/lib/types";
@@ -28,7 +28,8 @@ export function Search({ open, close }: { open: boolean; close: () => void }) {
     const s = get();
     const all: Hit[] = [
       ...PAGES.flat().map((p) => ({ name: p.name, hint: "Page", words: p.words, run: () => go(p.id) })),
-      ...(startBlocked(s.report.builds.find((b) => b.id === s.config.active_build_id) ?? null) ? [] : [{ name: "Start the build", hint: "Action", words: "launch play run", run: () => void startBuild() }]),
+      ...(startBlocked(s.report.builds.find((b) => b.id === s.config.active_build_id) ?? null) ? [] : [{ name: "Start the build", hint: "Action", words: "launch play run", run: () => void startBuild() },
+        ...consoles.map((c) => ({ name: `Start as ${c.label}`, hint: "Action", words: "launch play run xbox console quick", run: () => void startBuild(undefined, c.value) }))]),
       { name: "Scan for builds", hint: "Action", words: "find detect refresh", run: () => void scan() },
       { name: "Refresh community data", hint: "Action", words: "portwatch update", run: () => void loadCommunity(true) },
       ...s.report.builds.map((b) => ({ name: b.name, hint: "Use this build", words: `${b.family_name} ${b.version ?? ""}`, run: () => chooseBuild(b.id) })),

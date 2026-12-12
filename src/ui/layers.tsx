@@ -36,6 +36,15 @@ function Question() {
   );
 }
 
+/** The folder every file is in, so it is named once instead of on every row. */
+function commonFolder(files: PlanFile[]): string {
+  if (files.length < 2) return "";
+  const parts = files.map((f) => f.path.split("\\").slice(0, -1));
+  let n = 0;
+  while (parts.every((p) => p.length > n && p[n] === parts[0][n])) n++;
+  return n > 1 ? `${parts[0].slice(0, n).join("\\")}\\` : "";
+}
+
 const verb: Record<PlanFile["action"], string> = { create: "Add", replace: "Replace", delete: "Delete", unchanged: "Keep" };
 
 function Review() {
@@ -49,7 +58,7 @@ function Review() {
     setBusy(true);
     try {
       await call("apply_plan", { token: open.plan.token });
-      toast("good", "Done", `${open.plan.label}. You can undo this from History.`);
+      toast("good", ...(open.done ?? ["Done", `${open.plan.label}. You can undo this from History.`] as const));
       finish(true);
     } catch (e) {
       setError(String(e));
@@ -58,23 +67,28 @@ function Review() {
     }
   };
   const files = open?.plan.files.filter((f) => f.action !== "unchanged") ?? [];
+  const folder = commonFolder(files);
+  const table = (
+        <table className="table">
+          <tbody>
+            {files.map((f) => (
+              <tr key={f.path}>
+                <td>{verb[f.action]}</td>
+                <td className="selectable mono" style={{ overflowWrap: "anywhere" }}>{f.path.slice(folder.length)}</td>
+                <td className="r dim" style={{ whiteSpace: "nowrap" }}>{f.action === "replace" ? `${bytes(f.size_before)} to ${bytes(f.size_after)}` : bytes(f.size_after ?? f.size_before)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+  );
   return (
     <Dialog wide title={open?.plan.label ?? ""} open={!!open} close={cancel}
       foot={error ? <Button onClick={() => finish(false)}>Close</Button> : <><Button onClick={cancel}>Cancel</Button><Button kind="primary" busy={busy} onClick={apply}>Change {files.length === 1 ? "1 file" : `${files.length} files`}</Button></>}>
       <div className="stack">
         {open?.note}
         {error ? <Note tone="bad"><b>This did not go through.</b> {error}</Note> : <p>These files will change. The originals are backed up and checked first, and you can undo it from History.</p>}
-        <table className="table">
-          <tbody>
-            {files.map((f) => (
-              <tr key={f.path}>
-                <td>{verb[f.action]}</td>
-                <td className="selectable mono" style={{ overflowWrap: "anywhere" }}>{f.path}</td>
-                <td className="r dim" style={{ whiteSpace: "nowrap" }}>{f.action === "replace" ? `${bytes(f.size_before)} to ${bytes(f.size_after)}` : bytes(f.size_after ?? f.size_before)}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
+        {folder && <p className="selectable" style={{ overflowWrap: "anywhere" }}>In <span className="mono">{folder}</span></p>}
+        {files.length > 10 ? <details><summary>Show all {files.length} files</summary>{table}</details> : table}
       </div>
     </Dialog>
   );

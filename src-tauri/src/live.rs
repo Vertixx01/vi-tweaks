@@ -190,6 +190,8 @@ fn track_processes(app: &AppHandle, state: &AppState) {
         for pid in &ended {
             if let Some(mut r) = running.remove(pid) {
                 changed = true;
+                // A first run makes the build's data folder and options file.
+                let _ = state.build(&r.build_id);
                 let code = r.child.as_mut().and_then(|c| c.try_wait().ok().flatten()).and_then(|s| s.code());
                 let _ = app.emit("build-ended", serde_json::json!({
                     "build_id": r.build_id, "build_name": r.build_name, "code": code, "seconds": r.since.elapsed().as_secs(), "ours": r.child.is_some()

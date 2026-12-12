@@ -2,7 +2,35 @@ import { describe, expect, it } from "vitest";
 import hlsl from "../../shaders/grade.hlsli?raw";
 import { steadyTop, thin, niceTicks, valueAt } from "@/ui/charts";
 import { ago, bytes, duration, fixed, known, percent } from "./format";
+import { fold, parse } from "./log";
 import { nitsToPq, pqToNits, tone, translate } from "./grade";
+
+describe("build output", () => {
+  const e = "\x1b";
+  const line = (time: string, level: string, target: string, text: string) => `${e}[2m2026-12-12T05:11:${time}Z${e}[0m ${e}[32m ${level}${e}[0m ${e}[2m${target}${e}[0m${e}[2m:${e}[0m ${text}`;
+  it("loses the terminal codes and keeps level, source and words", () => {
+    const [l] = parse(line("24.680929", "INFO", "larp_hle::modules::lifecycle", `title: suspending (window closed) ${e}[3mroutines${e}[0m${e}[2m=${e}[0m2`));
+    expect(l).toMatchObject({ level: "info", source: "lifecycle", text: "title: suspending (window closed)", fields: [["routines", "2"]] });
+    expect(l.raw).not.toContain(e);
+  });
+  it("reads values with spaces, quotes and paths", () => {
+    const [l] = parse(line("01.0", "WARN", "a::b_c", 'made a store dir=C:\\My Files\\x y mode="auto on" size=3'));
+    expect(l.fields).toEqual([["dir", "C:\\My Files\\x y"], ["mode", "auto on"], ["size", "3"]]);
+    expect(l.source).toBe("b c");
+  });
+  it("leaves a sentence with values inside it whole", () => {
+    expect(parse(line("01.0", "INFO", "a", "wave lanes min=32 max=32 (as the card says) and more"))[0].fields).toEqual([]);
+  });
+  it("reads the build's own plain lines, and the last state of a progress line", () => {
+    expect(parse("console        Xbox Series X")[0]).toMatchObject({ source: "console", text: "Xbox Series X" });
+    expect(parse("1 of 9\r2 of 9\r")[0].text).toBe("2 of 9");
+    expect(parse("thread 'main' panicked at x.rs")[0].level).toBe("error");
+  });
+  it("folds lines that only differ in their numbers, and nothing else", () => {
+    const rows = fold(parse([line("01.0", "INFO", "h", "30.0 fps, 5 draws"), line("02.0", "WARN", "h", "hitch"), line("03.0", "INFO", "h", "29.1 fps, 7 draws")].join("\n")));
+    expect(rows.map((r) => [r.text, r.times])).toEqual([["hitch", 1], ["29.1 fps, 7 draws", 2]]);
+  });
+});
 
 describe("frame chart scale", () => {
   const frames = (...odd: number[]) => [...Array.from({ length: 5000 }, () => 8), ...odd];

@@ -102,12 +102,28 @@ pub struct Record {
     pub created_at: String,
     pub state: RecordState,
     pub files: Vec<FileRecord>,
+    /// Folders this change made, outermost first. Undoing removes the ones left empty.
+    #[serde(default)]
+    pub made_dirs: Vec<PathBuf>,
+    /// Set when the change replaced a folder as a whole, such as a set of saves.
+    #[serde(default)]
+    pub whole: Option<WholeFolder>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct WholeFolder {
+    pub path: PathBuf,
+    /// Files in it that were not part of the change.
+    pub others: Vec<PathBuf>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct UndoConflict {
     pub path: PathBuf,
     pub reason: String,
+    /// Undoing cannot go past this one, even when asked to overwrite.
+    #[serde(default)]
+    pub stops: bool,
 }
 
 pub struct Store {
@@ -116,6 +132,18 @@ pub struct Store {
 
 fn current_hash(path: &Path) -> Result<Option<String>> {
     if path.is_file() { sha256_file(path).map(Some) } else { Ok(None) }
+}
+
+fn files_under(dir: &Path) -> Vec<PathBuf> {
+    walkdir::WalkDir::new(dir).follow_links(false).into_iter().flatten().filter(|e| e.file_type().is_file()).map(|e| e.into_path()).collect()
+}
+
+/// Removes `dir` and its parents while they are empty, staying below `stop`.
+fn remove_emptied(mut dir: &Path, stop: &Path) {
+    while dir != stop && dir.starts_with(stop) && std::fs::remove_dir(dir).is_ok() {
+        let Some(parent) = dir.parent() else { break };
+        dir = parent;
+    }
 }
 
 impl Store {
@@ -148,6 +176,12 @@ impl Store {
     /// Applies every change or none of them. `allowed` lists the only folders this may touch.
     /// Returns None when every file already has the wanted content.
     pub fn apply(&self, scope: &str, label: &str, allowed: &[PathBuf], changes: Vec<Change>) -> Result<Option<Record>> {
+        self.apply_to(scope, label, allowed, changes, None)
+    }
+
+    /// Like `apply`, for changes that replace what `whole` holds. Folders emptied inside it are removed, and an undo
+    /// stops when new files have appeared there since.
+    pub fn apply_to(&self, scope: &str, label: &str, allowed: &[PathBuf], changes: Vec<Change>, whole: Option<&Path>) -> Result<Option<Record>> {
         // Read and check all new content before touching anything.
         let mut pending: Vec<(PathBuf, Option<Vec<u8>>)> = Vec::new();
         for c in changes {
@@ -189,7 +223,20 @@ impl Store {
             created_at: now.to_rfc3339(),
             state: RecordState::Applying,
             files: Vec::new(),
+            made_dirs: Vec::new(),
+            whole: whole.map(|path| WholeFolder {
+                path: path.to_path_buf(),
+                others: files_under(path).into_iter().filter(|f| !pending.iter().any(|(p, _)| p == f)).collect(),
+            }),
         };
+        for (path, _) in pending.iter().filter(|(_, bytes)| bytes.is_some()) {
+            let new: Vec<&Path> = path.ancestors().skip(1).take_while(|a| !a.exists()).collect();
+            for dir in new.into_iter().rev() {
+                if !record.made_dirs.iter().any(|d| d == dir) {
+                    record.made_dirs.push(dir.to_path_buf());
+                }
+            }
+        }
         let backed_up = (|| -> Result<()> {
             for (i, (path, bytes)) in pending.iter().enumerate() {
                 let before_sha256 = current_hash(path)?;
@@ -223,7 +270,12 @@ impl Store {
                             bail!("{} did not verify after writing", path.display());
                         }
                     }
-                    None => std::fs::remove_file(path).with_context(|| format!("cannot delete {}", path.display()))?,
+                    None => {
+                        std::fs::remove_file(path).with_context(|| format!("cannot delete {}", path.display()))?;
+                        if let (Some(whole), Some(dir)) = (whole, path.parent()) {
+                            remove_emptied(dir, whole);
+                        }
+                    }
                 }
             }
             record.state = RecordState::Applied;
@@ -279,7 +331,13 @@ impl Store {
                     Err(_) => "cannot be read right now",
                 }
             };
-            out.push(UndoConflict { path: f.path.clone(), reason: reason.into() });
+            out.push(UndoConflict { path: f.path.clone(), reason: reason.into(), stops: false });
+        }
+        if let Some(w) = &record.whole {
+            let known = |p: &PathBuf| w.others.contains(p) || record.files.iter().any(|f| &f.path == p);
+            if let Some(path) = files_under(&w.path).into_iter().find(|p| !known(p)) {
+                out.push(UndoConflict { path, reason: "new files were made here since".into(), stops: true });
+            }
         }
         out
     }
@@ -307,6 +365,13 @@ impl Store {
                 std::fs::remove_file(&f.path).with_context(|| format!("cannot remove {}", f.path.display()))?;
             }
         }
+        for dir in record.made_dirs.iter().rev() {
+            // Only a write that was cut short leaves one of these behind.
+            for e in std::fs::read_dir(dir).into_iter().flatten().flatten().filter(|e| e.file_name().to_string_lossy().ends_with(".vitmp")) {
+                let _ = std::fs::remove_file(e.path());
+            }
+            let _ = std::fs::remove_dir(dir);
+        }
         Ok(())
     }
 
@@ -314,6 +379,9 @@ impl Store {
     pub fn undo(&self, id: &str, overwrite_conflicts: bool) -> Result<Record> {
         let record = self.get(id)?;
         let conflicts = self.conflicts(&record);
+        if let Some(c) = conflicts.iter().find(|c| c.stops) {
+            bail!("not undone: {} in {}", c.reason, record.whole.as_ref().map(|w| w.path.display().to_string()).unwrap_or_default());
+        }
         if !overwrite_conflicts && !conflicts.is_empty() {
             let list: Vec<String> = conflicts.iter().map(|c| format!("{} ({})", c.path.display(), c.reason)).collect();
             bail!("not undone: {}", list.join("; "));
@@ -366,8 +434,31 @@ mod tests {
         store.undo(&rec.id, false).unwrap();
         assert_eq!(std::fs::read_to_string(root.join("a.ini")).unwrap(), "old");
         assert_eq!(std::fs::read_to_string(root.join("gone.txt")).unwrap(), "bye");
-        assert!(!root.join("sub/b.dll").exists());
+        assert!(!root.join("sub").exists(), "the folder it made is gone too");
         assert!(store.list().is_empty());
+    }
+
+    #[test]
+    fn replacing_a_folder_removes_what_it_empties_and_undoes_only_while_untouched() {
+        let d = tempdir().unwrap();
+        let root = d.path().join("saves");
+        std::fs::create_dir_all(root.join("slot/v4")).unwrap();
+        std::fs::write(root.join("slot/v4/0"), "old").unwrap();
+        std::fs::write(root.join("note.txt"), "keep").unwrap();
+        let store = Store::new(d.path().join("changes"));
+        let swap = || vec![put(root.join("slot/v1/0"), "new"), Change { path: root.join("slot/v4/0"), content: Content::Delete }];
+        let rec = store.apply_to("b", "t", std::slice::from_ref(&root), swap(), Some(&root)).unwrap().unwrap();
+        assert!(!root.join("slot/v4").exists(), "an empty version folder would hide the new one");
+        store.undo(&rec.id, false).unwrap();
+        assert!(!root.join("slot/v1").exists() && root.join("note.txt").is_file());
+        assert_eq!(std::fs::read_to_string(root.join("slot/v4/0")).unwrap(), "old");
+
+        let rec = store.apply_to("b", "t", std::slice::from_ref(&root), swap(), Some(&root)).unwrap().unwrap();
+        std::fs::create_dir_all(root.join("slot/v2")).unwrap();
+        std::fs::write(root.join("slot/v2/0"), "played since").unwrap();
+        assert!(store.conflicts(&rec).iter().any(|c| c.stops));
+        assert!(store.undo(&rec.id, true).is_err());
+        assert_eq!(std::fs::read_to_string(root.join("slot/v2/0")).unwrap(), "played since");
     }
 
     #[test]

@@ -11,6 +11,7 @@ import { Shaders } from "@/features/Shaders";
 import { Performance } from "@/features/Performance";
 import { Mods } from "@/features/Mods";
 import { History } from "@/features/History";
+import { Saves } from "@/features/Saves";
 import { Settings } from "@/features/Settings";
 import { get, go, useApp, type Page } from "@/lib/store";
 import { Button, Empty, Loading } from "@/ui";
@@ -21,7 +22,7 @@ import { Search } from "./Search";
 
 const views: Record<Page, () => ReactNode> = {
   overview: Overview, builds: Builds, community: Community, picture: Picture, hdr: Hdr, optimize: Optimize,
-  upscaling: Upscaling, shaders: Shaders, performance: Performance, mods: Mods, history: History, settings: Settings,
+  upscaling: Upscaling, shaders: Shaders, performance: Performance, saves: Saves, mods: Mods, history: History, settings: Settings,
 };
 
 /** Keeps one broken page from taking the whole window down. */

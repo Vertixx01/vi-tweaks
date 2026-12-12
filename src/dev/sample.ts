@@ -3,8 +3,8 @@
  * Everything here is invented and named as such. Release builds do not contain this file.
  */
 import type {
-  Build, BuildDetail, CacheView, Community, CommunityBuild, Config, Hardware, HistoryEntry, Library, Live, Look, Mod, Option, Plan, Preset,
-  Recommendation, Recording, RecordingInfo, Report, Sensors, Start,
+  Build, BuildDetail, BuildSaves, CacheView, Community, CommunityBuild, Config, Hardware, HistoryEntry, Library, Live, Look, Mod, Option, Plan, Preset,
+  Recommendation, Recording, RecordingInfo, Report, SaveSet, Sensors, Start,
 } from "@/lib/types";
 
 const neutral: Look = {
@@ -37,7 +37,7 @@ const presets: Preset[] = [
 ];
 let config: Config = {
   version: 2, game_dir: "C:\\Sample\\game", active_build_id: "sample-a", search_roots: ["D:\\Sample builds"], online: true,
-  appearance: { theme: "graphite", accent: null, reduce_motion: false, compact_sidebar: false }, presets, default_look: neutral, looks: {}, launch: {}, build_overrides: {}, saved_mods: [],
+  appearance: { theme: "graphite", accent: null, reduce_motion: false, compact_sidebar: false }, presets, default_look: neutral, looks: {}, launch: {}, build_overrides: {}, saved_mods: [], back_up_saves: false,
 };
 
 const opt = (group: string, label: string, values: string[], about: string, over: Partial<Option> = {}): Option => ({
@@ -138,7 +138,16 @@ const cache: CacheView = {
 };
 const history: HistoryEntry[] = [
   { id: "h1", label: "Upscaler: dlss", scope: "sample-a", created_at: days(0.2), state: "applied", files: [{ path: "C:\\Sample\\sample-a\\data\\settings.ini", before_sha256: "a", after_sha256: "b" }], conflicts: [] },
-  { id: "h2", label: "Install Sample library 1.2.3", scope: "sample-a", created_at: days(4), state: "applied", files: [{ path: "C:\\Sample\\a.dll", before_sha256: null, after_sha256: "b" }, { path: "C:\\Sample\\b.dll", before_sha256: null, after_sha256: "b" }], conflicts: [{ path: "C:\\Sample\\a.dll", reason: "changed since" }] },
+  { id: "h2", label: "Install Sample library 1.2.3", scope: "sample-a", created_at: days(4), state: "applied", files: [{ path: "C:\\Sample\\a.dll", before_sha256: null, after_sha256: "b" }, { path: "C:\\Sample\\b.dll", before_sha256: null, after_sha256: "b" }], conflicts: [{ path: "C:\\Sample\\a.dll", reason: "changed since", stops: false }] },
+];
+const saveSet = (digest: string, ...names: string[]): SaveSet => ({
+  slots: names.map((n, i) => ({ id: `SARC00${String(i).padStart(2, "0")}`, name: n || null, autosave: i === 1, saved_unix: Date.now() / 1000 - 4000 - i * 90_000, bytes: 350_000 + i * 12_000 })),
+  bytes: names.length * 350_000, newest_unix: names.length ? Date.now() / 1000 - 4000 : null, players: ["0/0"], damaged: [], digest,
+});
+const saves: BuildSaves[] = [
+  { build_id: "sample-a", set: saveSet("a", "Sample mission", "Sample mission two", ""), problem: null, shared_with: [], aside: saveSet("old", "Older sample"), backups: [{ id: "1", build_name: "Sample build A", created_at: days(2), reason: "asked", set: saveSet("b1", "Sample mission two") }] },
+  { build_id: "sample-b", set: saveSet("b", "Sample from B"), problem: null, shared_with: [], aside: null, backups: [] },
+  { build_id: "sample-c", set: null, problem: "No data folder was found for this build. Start it once first.", shared_with: [], aside: null, backups: [] },
 ];
 const plan = (label: string): Plan => ({ token: "sample", label, files: [{ path: "C:\\Sample\\sample-a\\data\\settings.ini", action: "replace", size_before: 14200, size_after: 14210 }] });
 
@@ -168,12 +177,22 @@ setInterval(() => {
   handlers.get("live")?.(live);
 }, 500);
 
+const esc = "\x1b";
+const printed = (s: number, level: string, target: string, text: string) => `${esc}[2m2026-12-12T05:11:${String(s % 60).padStart(2, "0")}.100000Z${esc}[0m ${esc}[32m ${level}${esc}[0m ${esc}[2m${target}${esc}[0m${esc}[2m:${esc}[0m ${text}`;
+const sampleOutput = [
+  "console        Sample console", "settings       C:\\Sample\\settings.ini: every option at default",
+  printed(1, "INFO", "sample::store", `sample store: new ${esc}[3mdir${esc}[0m=C:\\Sample\\cache files=12`),
+  ...Array.from({ length: 12 }, (_, i) => printed(2 + i * 4, "INFO", "sample::host", `${(29 + (i % 3) / 2).toFixed(1)} fps, 33.${i} ms/frame`)),
+  printed(51, "WARN", "sample::host", "hitch: sample frame took long dt_ms=81.0 present_ms=0.4"),
+].join("\n");
+
 const answers: Record<string, (a: any) => unknown> = {
   start: (): Start => ({ version: "sample", config, report, notices: [], families: [...new Map(report.builds.map((b) => [b.family, { id: b.family, name: b.family_name }])).values()], neutral_look: neutral }),
   save_config: (a) => (config = a.config), hardware: () => hardware, scan: () => report, build_detail: (a) => detail(a.buildId), community: () => community, history: () => history,
   plan_settings: (a) => plan(a.label), plan_cleanup: () => null, apply_plan: () => ({}), undo_change: () => ({}), correct_build: () => report,
+  saves: () => saves, plan_saves: () => ({ plan: plan("Use sample saves"), warnings: ["Sample warning."] }), pick_saves: () => null, export_saves: () => true, back_up_saves: () => null, delete_save_backup: () => null,
   launch: (a) => { running = { pid: 4242, since: Date.now(), id: a.buildId }; return { pid: 4242, notes: [] }; }, stop: () => { running = null; recording = null; },
-  build_output: () => "sample output line 1\nsample output line 2", log_report: () => ({ file: "sample.log", replaced: 0, refused: [], problems: [{ title: "Sample problem", advice: "Sample advice.", line: "sample log line", count: 3 }], partial: false }),
+  build_output: () => sampleOutput, log_report: () => ({ file: "sample.log", replaced: 0, refused: [], problems: [{ title: "Sample problem", advice: "Sample advice.", line: "sample log line", count: 3 }], partial: false }),
   diagnostics: () => [{ name: "Graphics card", state: "ok", detail: "Sample GPU" }, { name: "Shader compiler", state: "info", detail: "Sample: not installed" }, { name: "Game folder", state: "attention", detail: "Sample: something to look at" }],
   recommendations: () => [recommendation("a", "Give textures less memory"), recommendation("b", "Turn on GPU scheduling", { action: { kind: "manual", open: "ms-settings:display-advancedgraphics" }, planned: [], unconfirmed: true }), recommendation("c", "Raise the driver's shader limit", { action: { kind: "shader-heap" }, planned: [] })],
   libraries: () => [library("dlss", "DLSS Super Resolution"), library("fsr", "FSR", { downloaded: true, bytes: 2e7, vendors: [] }), library("xess", "XeSS", { target: { installed: null, up_to_date: false, blocked: "Sample: this build never loads it." } }), library("mfg", "Frame generation", { signer: null, caution: "Sample caution text.", target: { installed: "1.2.3", up_to_date: true, blocked: null } })],

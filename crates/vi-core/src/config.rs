@@ -74,6 +74,8 @@ pub struct AppConfig {
     pub launch: BTreeMap<String, LaunchOptions>,
     pub build_overrides: BTreeMap<String, BuildOverride>,
     pub saved_mods: Vec<String>,
+    /// Back up a build's saves each time it is started from here.
+    pub back_up_saves: bool,
     /// Launch settings from version 1 that no longer have a direct equivalent. Kept so nothing is lost.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub legacy_profiles: Option<serde_json::Value>,
@@ -94,6 +96,7 @@ impl Default for AppConfig {
             launch: BTreeMap::new(),
             build_overrides: BTreeMap::new(),
             saved_mods: Vec::new(),
+            back_up_saves: false,
             legacy_profiles: None,
         }
     }

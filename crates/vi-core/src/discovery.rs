@@ -51,7 +51,7 @@ pub struct Evidence {
     pub weight: u32,
 }
 
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
 pub struct BuildPaths {
     pub data: Option<PathBuf>,
     pub cache: Option<PathBuf>,
@@ -106,6 +106,15 @@ impl DetectedBuild {
         self.components.iter().find(|c| c.id == id)
     }
     /// Folders VI Tweaks may write in on behalf of this build.
+    /// Looks for the build's files again, because its first run makes most of them. True when something changed.
+    pub fn refresh_paths(&mut self) -> bool {
+        let Some(family) = registry().family(&self.family) else { return false };
+        let now = find_paths(family, &self.exe_path, &self.root_dir, &self.bin_dir);
+        let changed = now != self.paths;
+        self.paths = now;
+        changed
+    }
+
     pub fn writable_roots(&self) -> Vec<PathBuf> {
         let mut roots = vec![self.root_dir.clone(), self.bin_dir.clone()];
         roots.extend(self.paths.data.clone());
@@ -537,6 +546,19 @@ mod tests {
         let after = inspect_runner_exe(&exe, Some(&fix)).unwrap();
         assert_eq!(after.id, before.id);
         assert_eq!((after.family.as_str(), after.confidence), ("cnf-larp", Confidence::Confirmed));
+    }
+
+    #[test]
+    fn files_made_by_the_first_run_are_noticed() {
+        let d = tempdir().unwrap();
+        let exe = d.path().join("larp.exe");
+        std::fs::write(&exe, "MZ").unwrap();
+        let mut b = inspect_runner_exe(&exe, None).unwrap();
+        b.paths = BuildPaths::default();
+        std::fs::create_dir_all(d.path().join("data").join(TITLE_ID)).unwrap();
+        std::fs::write(d.path().join("data").join(TITLE_ID).join("settings.ini"), "").unwrap();
+        assert!(b.refresh_paths());
+        assert!(b.paths.settings.is_some() && !b.refresh_paths());
     }
 
     #[test]

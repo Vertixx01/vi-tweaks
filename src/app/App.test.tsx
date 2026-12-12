@@ -55,6 +55,39 @@ describe("every page", () => {
   });
 });
 
+describe("quick start", () => {
+  it("starts as the chosen console and remembers it", async () => {
+    render(<App />);
+    await userEvent.click(screen.getByRole("button", { name: "Choose the console to start as" }));
+    await userEvent.click(await screen.findByRole("menuitem", { name: /Start as Series S/ }));
+    await waitFor(() => expect(calls("launch")).toHaveLength(1));
+    const saved = calls("save_config").at(-1) as { config: ReturnType<typeof get>["config"] };
+    expect(saved.config.launch["sample-a"].console).toBe("series-s");
+    const order = vi.mocked(call).mock.calls.map(([c]) => c);
+    expect(order.lastIndexOf("save_config")).toBeLessThan(order.indexOf("launch"));
+    await call("stop");
+    act(() => set({ live: idle }));
+    expect(await screen.findByRole("button", { name: "Start as Series S" })).toBeTruthy();
+    set({ config: { ...get().config, launch: {} } });
+  });
+  it("is not offered for a build that cannot be started", () => {
+    set({ config: { ...get().config, active_build_id: "sample-c" } });
+    render(<App />);
+    expect(screen.queryByRole("button", { name: "Choose the console to start as" })).toBeNull();
+  });
+});
+
+describe("build output", () => {
+  it("shows readable rows and only warnings when asked", async () => {
+    await open("builds");
+    await userEvent.click(await screen.findByRole("radio", { name: "Output" }));
+    const log = await screen.findByRole("log");
+    expect(log.textContent).not.toContain("[2m");
+    await userEvent.click(screen.getByRole("radio", { name: /Warnings/ }));
+    expect(within(log).getAllByRole("button")).toHaveLength(1);
+  });
+});
+
 describe("starting up", () => {
   it("says why when the app cannot load", async () => {
     reply("start", () => { throw "The settings file is locked."; });
@@ -138,6 +171,41 @@ describe("shaders", () => {
     reply("cache_info", () => { throw "No shader cache was found for this build. Start it once first."; });
     await open("shaders");
     expect(await screen.findByText(/No shader cache was found/)).toBeTruthy();
+  });
+});
+
+describe("saves", () => {
+  it("copies from another build only after the review, and says what is kept", async () => {
+    await open("saves");
+    const row = (await screen.findByText("Sample build B", { selector: "h3" })).closest(".setting") as HTMLElement;
+    await userEvent.click(within(row).getByRole("button", { name: "Use here" }));
+    const dialog = await screen.findByRole("dialog");
+    expect(calls("plan_saves")).toEqual([{ buildId: "sample-a", from: { kind: "build", id: "sample-b" } }]);
+    expect(within(dialog).getByText(/is backed up first/)).toBeTruthy();
+    expect(within(dialog).getByText("Sample warning.")).toBeTruthy();
+    expect(calls("apply_plan")).toHaveLength(0);
+    await userEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+    expect(calls("apply_plan")).toHaveLength(0);
+  });
+  it("replaces nothing while either build runs", async () => {
+    set({ live: running("sample-b") });
+    await open("saves");
+    const row = (await screen.findByText("Sample build B", { selector: "h3" })).closest(".setting") as HTMLElement;
+    await userEvent.click(within(row).getByRole("button", { name: "Use here" }));
+    expect(calls("plan_saves")).toHaveLength(0);
+  });
+  it("says when a name could not be read, and asks before deleting a backup", async () => {
+    await open("saves");
+    expect(await screen.findByText("Name could not be read")).toBeTruthy();
+    await userEvent.click(screen.getByRole("button", { name: "Delete" }));
+    expect(calls("delete_save_backup")).toHaveLength(0);
+    await userEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Delete" }));
+    expect(calls("delete_save_backup")).toHaveLength(1);
+  });
+  it("explains a build without a saves folder", async () => {
+    set({ config: { ...get().config, active_build_id: "sample-c" } });
+    await open("saves");
+    expect(await screen.findByText(/Start it once first/)).toBeTruthy();
   });
 });
 

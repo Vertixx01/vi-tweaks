@@ -6,6 +6,7 @@ use std::path::PathBuf;
 use tauri::State;
 use vi_core::process::{open_link, show_in_explorer};
 use vi_core::registry::registry;
+use vi_core::saves::{Reason, Saves};
 use vi_core::transaction::{Record, UndoConflict};
 use vi_core::{app_data_root, probe_hardware, AppConfig, DiscoveryReport, HardwareReport, VisualSettings};
 
@@ -126,6 +127,7 @@ pub async fn reveal(app: AppHandle, place: String, build_id: Option<String>) -> 
             "build" => of(|b| Some(b.exe_path.clone())),
             "settings" => of(|b| b.paths.settings.clone()),
             "data" => of(|b| b.paths.data.clone()),
+            "saves" => of(|b| super::saves::folder(b).ok().filter(|f| f.is_dir())),
             "cache" => of(|b| b.paths.cache.clone()),
             "logs" => of(|b| b.paths.logs.clone()),
             "shader-replace" => of(|b| b.paths.shader_replace.clone()),
@@ -140,10 +142,16 @@ pub async fn reveal(app: AppHandle, place: String, build_id: Option<String>) -> 
 pub async fn apply_plan(app: AppHandle, token: String) -> Result<Option<Record>, String> {
     blocking(&app, move |s| {
         let plan = s.take_plan(&token)?;
-        if let Some(exe) = &plan.idle {
-            ensure_idle(exe)?;
+        plan.idle.iter().try_for_each(|exe| ensure_idle(exe))?;
+        let whole = plan.saves.as_ref().map(|r| r.dir.as_path());
+        if let Some(r) = &plan.saves {
+            let now = Saves::read(&r.dir)?;
+            if now.set.digest != r.digest {
+                bail!("The saves changed while you were looking at them. Nothing was replaced; try again.");
+            }
+            super::saves::backups(&r.build_id).add(&now, &r.build_name, Reason::BeforeReplace).context("The current saves could not be backed up, so nothing was replaced")?;
         }
-        changes().apply(&plan.scope, &plan.label, &plan.allowed, plan.changes)
+        changes().apply_to(&plan.scope, &plan.label, &plan.allowed, plan.changes, whole)
     })
     .await
 }
@@ -174,7 +182,7 @@ pub async fn undo_change(app: AppHandle, id: String, overwrite: bool) -> Result<
     blocking(&app, move |s| {
         let record = changes().get(&id)?;
         if let Ok(build) = s.build(&record.scope) {
-            ensure_idle(&build.exe_path)?;
+            super::saves::sharing(s, &build).iter().try_for_each(|b| ensure_idle(&b.exe_path))?;
         }
         changes().undo(&id, overwrite)
     })
@@ -246,5 +254,5 @@ pub async fn diagnostics(app: AppHandle) -> Result<Vec<Check>, String> {
 
 pub fn propose_for_build(s: &AppState, b: &vi_core::DetectedBuild, label: String, changes: Vec<vi_core::transaction::Change>) -> anyhow::Result<PlanView> {
     ensure_idle(&b.exe_path)?;
-    s.propose(crate::state::Plan { scope: b.id.clone(), label, allowed: b.writable_roots(), changes, idle: Some(b.exe_path.clone()) })
+    s.propose(crate::state::Plan { scope: b.id.clone(), label, allowed: b.writable_roots(), changes, idle: vec![b.exe_path.clone()], saves: None })
 }

@@ -4,7 +4,7 @@ mod snap;
 mod state;
 mod window;
 
-use commands::{app, builds, cache, community, libraries, looks, perf};
+use commands::{app, builds, cache, community, libraries, looks, perf, saves};
 use state::AppState;
 use tauri::Manager;
 
@@ -58,6 +58,7 @@ pub fn run() {
             looks::try_look, looks::save_look, looks::export_preset, looks::import_preset, looks::pick_image,
             perf::record_start, perf::record_stop, perf::install_presentmon, perf::recordings, perf::recording, perf::rename_recording,
             perf::delete_recording, perf::export_recording, perf::compare_recordings,
+            saves::saves, saves::back_up_saves, saves::delete_save_backup, saves::pick_saves, saves::plan_saves, saves::export_saves,
         ])
         .run(tauri::generate_context!());
     if let Err(e) = result {

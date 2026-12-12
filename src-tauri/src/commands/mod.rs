@@ -7,6 +7,7 @@ pub mod community;
 pub mod libraries;
 pub mod looks;
 pub mod perf;
+pub mod saves;
 
 use std::path::PathBuf;
 use tauri::AppHandle;

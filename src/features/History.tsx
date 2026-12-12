@@ -39,7 +39,7 @@ export function History() {
               <div className="muted small">{builds.find((b) => b.id === e.scope)?.name ?? "A build that is no longer here"}, {ago(e.created_at)}</div>
               <div className="dim mono selectable clip" title={e.files.map((f) => f.path).join("\n")}>{e.files[0]?.path}{e.files.length > 1 && ` and ${e.files.length - 1} more`}</div>
             </div>
-            <Button icon={RotateCcw} busy={busy === e.id} onClick={() => void undo(e)}>Undo</Button>
+            <Button icon={RotateCcw} busy={busy === e.id} blocked={e.conflicts.some((c) => c.stops) && "You have played since, and undoing would mix old and new saves. Use a backup on the Saves page instead."} onClick={() => void undo(e)}>Undo</Button>
           </div>
         ))}
       </div>

@@ -178,7 +178,8 @@ fn command_for(plan: &LaunchPlan) -> std::process::Command {
             cmd.env_remove(&name);
         }
     }
-    cmd.envs(&plan.env);
+    // Plain text, without the codes that colour a terminal.
+    cmd.env("NO_COLOR", "1").envs(&plan.env);
     cmd
 }
 
@@ -216,6 +217,7 @@ pub async fn launch(app: AppHandle, build_id: String) -> Result<Launched, String
         if !game.is_file() {
             bail!("The game is not at {} any more. Choose its folder in Settings.", game.display());
         }
+        let warning = super::saves::before_start(s, &b);
         let name = format!("{}-{}", std::process::id(), chrono::Utc::now().timestamp_millis());
         // Settings are in place before the build starts, so they apply from the first frame.
         let link = Link::create(&name).context("the live link could not be made")?;
@@ -233,7 +235,7 @@ pub async fn launch(app: AppHandle, build_id: String) -> Result<Launched, String
             log: Some(log), want_borderless: options.borderless,
         });
         push_looks(s);
-        Ok(Launched { pid, notes: plan.notes })
+        Ok(Launched { pid, notes: plan.notes.into_iter().chain(warning).collect() })
     })
     .await
 }
@@ -278,7 +280,7 @@ pub async fn build_output(app: AppHandle, build_id: String) -> Result<Option<Str
         };
         let Some(path) = live.or_else(newest) else { return Ok(None) };
         let bytes = std::fs::read(path)?;
-        Ok(Some(String::from_utf8_lossy(&bytes[bytes.len().saturating_sub(64 * 1024)..]).into_owned()))
+        Ok(Some(String::from_utf8_lossy(&bytes[bytes.len().saturating_sub(1 << 20)..]).into_owned()))
     })
     .await
 }

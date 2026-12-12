@@ -1,5 +1,5 @@
 import {
-  Activity, Blocks, Gauge, History, House, Layers, MonitorUp, Palette, Package, Settings, SunMedium, Users, type LucideIcon,
+  Activity, Blocks, Gauge, History, House, Layers, MonitorUp, Palette, Package, Save, Settings, SunMedium, Users, type LucideIcon,
 } from "lucide-react";
 import type { Page } from "@/lib/store";
 
@@ -19,7 +19,10 @@ export const PAGES: { id: Page; name: string; icon: LucideIcon; words: string }[
     { id: "shaders", name: "Shaders", icon: Layers, words: "cache preload clear backup custom compile" },
     { id: "performance", name: "Performance", icon: Activity, words: "record frame time fps compare csv" },
   ],
-  [{ id: "mods", name: "Mods", icon: Blocks, words: "addons tools hub" }],
+  [
+    { id: "saves", name: "Saves", icon: Save, words: "saved games backup restore copy transfer progress slots" },
+    { id: "mods", name: "Mods", icon: Blocks, words: "addons tools hub" },
+  ],
   [
     { id: "history", name: "History", icon: History, words: "undo changes rollback" },
     { id: "settings", name: "Settings", icon: Settings, words: "folders theme accent online diagnostics" },
