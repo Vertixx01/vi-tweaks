@@ -1,8 +1,9 @@
-# Push a tag such as v0.1.0 to build that version. The release stays a draft until someone publishes it.
+# Push a tag such as v0.1.0 (or dispatch manually) to build and publish that version.
 name: Release
 on:
   push:
     tags: ["v*"]
+  workflow_dispatch:
 permissions:
   contents: write
 jobs:
@@ -20,13 +21,24 @@ jobs:
         run: |
           rustup toolchain install 1.94.0 --profile minimal
           rustup default 1.94.0
-      - name: Tag matches the version
+      - name: Determine version
+        id: meta
         run: |
           $version = (Get-Content -Raw src-tauri/tauri.conf.json | ConvertFrom-Json).version
-          if ("v$version" -ne $env:GITHUB_REF_NAME) { throw "The tag is $env:GITHUB_REF_NAME but the app is v$version." }
+          $tag = if ($env:GITHUB_EVENT_NAME -eq 'workflow_dispatch') { "v$version" } else { $env:GITHUB_REF_NAME }
+          if ("v$version" -ne $tag) { throw "The tag is $tag but the app is v$version." }
+          "tag=$tag" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
       - name: Build
         run: ./scripts/build.ps1 -Zip
-      - name: Draft release
+      - name: Publish release
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create $env:GITHUB_REF_NAME (Get-ChildItem out/*.zip, out/*.sha256).FullName --draft --verify-tag --generate-notes
+          RELEASE_TAG: ${{ steps.meta.outputs.tag }}
+        run: |
+          $tag = $env:RELEASE_TAG
+          $files = (Get-ChildItem out/*.zip, out/*.sha256).FullName
+          if ($env:GITHUB_EVENT_NAME -eq 'workflow_dispatch') {
+            gh release create $tag @files --target $env:GITHUB_SHA --title "VI Tweaks $tag" --generate-notes
+          } else {
+            gh release create $tag @files --title "VI Tweaks $tag" --verify-tag --generate-notes
+          }
