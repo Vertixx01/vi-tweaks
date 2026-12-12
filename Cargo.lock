@@ -4265,7 +4265,7 @@ checksum = "0b928f33d975fc6ad9f86c8f283853ad26bdd5b10b7f1542aa2fa15e2289105a"
 
 [[package]]
 name = "vi-adapters"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "anyhow",
  "serde",
@@ -4276,7 +4276,7 @@ dependencies = [
 
 [[package]]
 name = "vi-core"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "anyhow",
  "chrono",
@@ -4295,7 +4295,7 @@ dependencies = [
 
 [[package]]
 name = "vi-data"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "anyhow",
  "chrono",
@@ -4309,7 +4309,7 @@ dependencies = [
 
 [[package]]
 name = "vi-perf"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "anyhow",
  "rusqlite",
@@ -4323,7 +4323,7 @@ dependencies = [
 
 [[package]]
 name = "vi-runtimes"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "anyhow",
  "serde",
@@ -4336,7 +4336,7 @@ dependencies = [
 
 [[package]]
 name = "vi-shaders"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "anyhow",
  "chrono",
@@ -4351,7 +4351,7 @@ dependencies = [
 
 [[package]]
 name = "vi-tweaks"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "anyhow",
  "chrono",

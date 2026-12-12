@@ -107,13 +107,15 @@ impl DetectedBuild {
     pub fn component(&self, id: &str) -> Option<&Component> {
         self.components.iter().find(|c| c.id == id)
     }
-    /// Folders VI Tweaks may write in on behalf of this build.
-    /// Looks for the build's files again, because its first run makes most of them. True when something changed.
+    /// Folders and runtime libraries VI Tweaks manages for this build.
+    /// Looks again when its first run or library installs add files on disk. True when something changed.
     pub fn refresh_paths(&mut self) -> bool {
         let Some(family) = registry().family(&self.family) else { return false };
-        let now = find_paths(family, &self.exe_path, &self.root_dir, &self.bin_dir);
-        let changed = now != self.paths;
-        self.paths = now;
+        let next_paths = find_paths(family, &self.exe_path, &self.root_dir, &self.bin_dir);
+        let next_components = find_components(&self.bin_dir, &self.root_dir);
+        let changed = next_paths != self.paths || next_components != self.components;
+        self.paths = next_paths;
+        self.components = next_components;
         changed
     }
 
@@ -566,6 +568,34 @@ mod tests {
         std::fs::write(d.path().join("data").join(TITLE_ID).join("settings.ini"), "").unwrap();
         assert!(b.refresh_paths());
         assert!(b.paths.settings.is_some() && !b.refresh_paths());
+    }
+
+    #[test]
+    fn components_installed_later_are_noticed() {
+        let d = tempdir().unwrap();
+        let exe = d.path().join("vi-tweaks-build.exe");
+        std::fs::write(&exe, b"MZ VI-TWEAKS-BUILD-ID:abc123;").unwrap();
+        let mut b = inspect_runner_exe(&exe, None).unwrap();
+        assert!(b.components.is_empty());
+
+        for rel in [
+            "dlss/nvngx_dlss.dll",
+            "streamline/sl.interposer.dll",
+            "mfg/MFGUnlocker.dll",
+            "fsr/amd_fidelityfx_upscaler_dx12.dll",
+        ] {
+            write(d.path().join(rel), b"MZ");
+        }
+        assert!(b.refresh_paths());
+        assert!(b.component("dlss").is_some());
+        assert!(b.component("streamline").is_some());
+        assert!(b.component("mfg").is_some());
+        assert!(b.component("fsr").is_some());
+        assert!(!b.refresh_paths());
+
+        std::fs::remove_file(d.path().join("mfg/MFGUnlocker.dll")).unwrap();
+        assert!(b.refresh_paths());
+        assert!(b.component("mfg").is_none());
     }
 
     #[test]

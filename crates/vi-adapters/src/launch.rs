@@ -289,6 +289,29 @@ mod tests {
     }
 
     #[test]
+    fn libraries_installed_after_discovery_are_passed_after_refresh() {
+        let (d, mut b) = build(
+            "vi-tweaks-build.exe",
+            b"MZ VI-TWEAKS-BUILD-ID:1234567; LARP_DLSS_PATH LARP_STREAMLINE_DIR LARP_MFG_UNLOCKER ",
+            "",
+        );
+        let before = build_launch_plan(&b, Path::new("g.exe"), &Default::default(), &Default::default()).unwrap().env;
+        assert!(!before.contains_key("LARP_DLSS_PATH"));
+        assert!(!before.contains_key("LARP_MFG_UNLOCKER"));
+
+        for f in ["dlss/nvngx_dlss.dll", "streamline/sl.interposer.dll", "mfg/MFGUnlocker.dll"] {
+            let p = d.path().join(f);
+            std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+            std::fs::write(p, b"MZ").unwrap();
+        }
+        assert!(b.refresh_paths());
+        let after = build_launch_plan(&b, Path::new("g.exe"), &Default::default(), &Default::default()).unwrap().env;
+        assert!(after["LARP_DLSS_PATH"].ends_with("dlss"));
+        assert!(after["LARP_STREAMLINE_DIR"].ends_with("streamline"));
+        assert!(after["LARP_MFG_UNLOCKER"].ends_with("MFGUnlocker.dll"));
+    }
+
+    #[test]
     fn hook_is_passed_where_it_can_load() {
         let (_d, b) = build("minixs.exe", b"MZ MiniXS-Launcher LARP_LOAD_DLLS.", "");
         let o = LaunchOptions { use_hook: true, ..Default::default() };

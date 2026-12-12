@@ -158,7 +158,9 @@ pub async fn apply_plan(app: AppHandle, token: String) -> Result<Option<Record>,
             }
             super::saves::backups(&r.build_id).add(&now, &r.build_name, Reason::BeforeReplace).context("The current saves could not be backed up, so nothing was replaced")?;
         }
-        changes().apply_to(&plan.scope, &plan.label, &plan.allowed, plan.changes, whole)
+        let record = changes().apply_to(&plan.scope, &plan.label, &plan.allowed, plan.changes, whole)?;
+        let _ = s.build(&plan.scope);
+        Ok(record)
     })
     .await
 }
@@ -191,7 +193,9 @@ pub async fn undo_change(app: AppHandle, id: String, overwrite: bool) -> Result<
         if let Ok(build) = s.build(&record.scope) {
             super::saves::sharing(s, &build).iter().try_for_each(|b| ensure_idle(&b.exe_path))?;
         }
-        changes().undo(&id, overwrite)
+        let record = changes().undo(&id, overwrite)?;
+        let _ = s.build(&record.scope);
+        Ok(record)
     })
     .await
 }
