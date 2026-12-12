@@ -133,6 +133,7 @@ impl PresentMon {
             .args(["-NoProfile", "-NonInteractive", "-Command",
                 "Start-Process -FilePath $env:VITWEAKS_EXE -ArgumentList $env:VITWEAKS_ARGS -Verb RunAs -WindowStyle Hidden"])
             .env("VITWEAKS_EXE", exe_path())
+            .env_remove("PSModulePath")
             .env("VITWEAKS_ARGS", args.join(" "))
             .stderr(Stdio::null())
             .status()?;

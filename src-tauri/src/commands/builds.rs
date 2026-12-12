@@ -463,6 +463,7 @@ pub async fn raise_shader_heap(app: AppHandle, build_id: String, mb: u32) -> Res
             .args(["-NoProfile", "-NonInteractive", "-Command",
                 "$p = Start-Process -FilePath $env:VITWEAKS_EXE -ArgumentList $env:VITWEAKS_ARGS -Verb RunAs -WindowStyle Hidden -Wait -PassThru; exit $p.ExitCode"])
             .env("VITWEAKS_EXE", &b.exe_path)
+            .env_remove("PSModulePath")
             .env("VITWEAKS_ARGS", args.join(" "))
             .stderr(Stdio::null())
             .status()?;

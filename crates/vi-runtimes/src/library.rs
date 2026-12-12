@@ -111,6 +111,8 @@ pub fn signature(path: &Path) -> Result<Signature> {
     let out = quiet("powershell.exe")
         .args(["-NoProfile", "-NonInteractive", "-Command", script])
         .env("VITWEAKS_CHECK", path)
+        // Started under PowerShell 7, this would inherit its module folders, and Windows PowerShell cannot load those.
+        .env_remove("PSModulePath")
         .output()
         .context("could not ask Windows to check the signature")?;
     let text = String::from_utf8_lossy(&out.stdout);
