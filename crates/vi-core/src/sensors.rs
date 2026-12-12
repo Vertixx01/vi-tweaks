@@ -316,7 +316,7 @@ impl SystemSensorSampler {
             gpu_mem_clock_mhz: pick_u(|r| r.gpu_mem_clock_mhz),
             gpu_fan: pick_u(|r| r.gpu_fan_pct),
             vram_used_mb: Sourced::from_option(nv.as_ref().and_then(|r| r.gpu_vram_used_mb).or(counted.and_then(|c| c.vram_used_mb)), M, why),
-            vram_total_mb: Sourced::from_option(nv.as_ref().and_then(|r| r.gpu_vram_total_mb).or(gpu.map(|g| g.dedicated_vram_mb)), M, why),
+            vram_total_mb: Sourced::from_option(nv.as_ref().and_then(|r| r.gpu_vram_total_mb).or(gpu.map(|g| g.dedicated_vram_mb)).filter(|mb| *mb > 0), M, why),
         }
     }
 }
@@ -345,6 +345,11 @@ mod tests {
         s.poll(Some(gpu));
         std::thread::sleep(std::time::Duration::from_millis(120));
         let r = s.poll(Some(gpu));
+        if gpu.dedicated_vram_mb == 0 {
+            // A virtual adapter, as on a build server. It has nothing to read, and that must not look like zero.
+            assert!(r.vram_total_mb.value().is_none(), "{r:?}");
+            return;
+        }
         assert!(r.vram_used_mb.value().is_some() && r.gpu_load.value().is_some(), "{r:?}");
         // The vendor-neutral path has to work on every card, this one included.
         let mut c = GpuCounters::open().expect("performance counters");
