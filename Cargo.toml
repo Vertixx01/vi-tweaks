@@ -63,6 +63,15 @@ features = [
     "Win32_System_Performance",
 ]
 
+# Line numbers are enough for a backtrace, and full debug data made the target folder many gigabytes.
+[profile.dev]
+debug = "line-tables-only"
+
 # Searching a build's program takes seconds with unoptimised libraries.
 [profile.dev.package."*"]
 opt-level = 2
+debug = false
+
+[profile.release]
+lto = "thin"
+strip = "symbols"

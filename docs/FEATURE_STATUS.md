@@ -69,4 +69,6 @@ name and data folder. Its test suite passes apart from one test that also fails 
 from a `mods` folder beside it, as VODKA does. Its libraries are
 not part of the repository. `scripts/get-runtimes.ps1` in the output folder fetches them, and on the development PC they are
 in place. VI Tweaks passes their location on at start, including the MFG Unlocker when Streamline is there and XeSS is
-not making the extra frames. Do not publish it: some VODKA shaders are derived from the game.
+not making the extra frames. Only our patches are published, in
+[vi-tweaks-build](https://github.com/Vertixx01/vi-tweaks-build). The full tree stays local, because some VODKA shaders and
+code are derived from the game.

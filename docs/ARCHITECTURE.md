@@ -73,4 +73,5 @@ bun run test               interface tests
 cargo test --workspace
 ctest --test-dir native/build -C Release
 bun run tauri build --debug --no-bundle
+.\scripts\build.ps1         finished program in out\VI Tweaks; -Zip packs it, -Clean deletes the build cache
 ```

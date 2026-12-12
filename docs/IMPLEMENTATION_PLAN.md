@@ -39,6 +39,6 @@ installing builds or mods, and downloading other people's saves.
 
 ## The vi-tweaks build
 
-A separate local repository beside this one. Forked from VODKA v0.6.1 under GPL-3.0-or-later. It must not be published
-as it stands, because some upstream shaders are derived from the game. It keeps its own data folder and never writes to
+A separate local repository beside this one. Forked from VODKA v0.6.1 under GPL-3.0-or-later. The full tree is not
+published, because some upstream shaders and code are derived from the game. Our changes are published as patches. It keeps its own data folder and never writes to
 VODKA's saves.
