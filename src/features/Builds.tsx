@@ -1,12 +1,13 @@
-import { Copy, Ellipsis, FolderOpen, Play, Plus, RefreshCw, RotateCcw, ScrollText } from "lucide-react";
+import { Copy, Ellipsis, FolderOpen, Play, Plus, RefreshCw, ScrollText } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { chooseBuild } from "@/app/frame";
 import { copy, startBlocked, startBuild } from "@/lib/actions";
 import { call, openUrl, reveal } from "@/lib/api";
 import { sentence } from "@/lib/format";
 import { attempt, editConfig, launchFor, review, runningFor, scan, set, toast, useApp, useBuild } from "@/lib/store";
-import type { Applies, Build, BuildDetail, LogReport, Option, Plan, Report, Start } from "@/lib/types";
-import { Button, Empty, Head, IconButton, Loading, Menu, Note, RightClick, SearchBox, Segments, Select, Setting, Switch, Tag, Tip } from "@/ui";
+import type { Build, BuildDetail, LogReport, Option, Plan, Report, Start } from "@/lib/types";
+import { Button, Empty, Head, IconButton, Loading, Menu, Note, RightClick, SearchBox, Segments, Select, Setting, Switch, Tag } from "@/ui";
+import { keyOf, OptionRow, SaveEdits, useEdits } from "./options";
 
 const sureness: Record<Build["confidence"], { tone: "good" | "warn" | "info"; text: string; tip: string }> = {
   confirmed: { tone: "good", text: "Confirmed by you", tip: "You told VI Tweaks which build this is." },
@@ -14,33 +15,13 @@ const sureness: Record<Build["confidence"], { tone: "good" | "warn" | "info"; te
   medium: { tone: "info", text: "Probably right", tip: "The signs point to this build, but not all of them agree." },
   low: { tone: "warn", text: "Unsure", tip: "Too few signs to be sure. Check Identity and correct it if needed." },
 };
-const when: Record<Applies, string> = {
-  "at-once": "Takes effect at once", "at-once-with-reload": "Takes effect after a short reload", "next-start": "Takes effect the next time you start the build", unknown: "The build does not say when this takes effect",
-};
 /** Select needs a value, and an empty one is not allowed. */
 const NONE = "(none)";
-const keyOf = (o: { section: string | null; key: string }) => `${o.section ?? ""}/${o.key}`;
-
-function OptionControl({ o, value, change }: { o: Option; value: string; change: (v: string) => void }) {
-  const changed = value !== o.current;
-  const set = new Set(o.values.map((v) => v.toLowerCase()));
-  const plain = set.size === 3 && set.has("default") && set.has("on") && set.has("off");
-  if (o.values.length) {
-    return <Select label={o.label} value={value} changed={changed} change={change} choices={o.values.map((v) => ({ value: v, label: v === "default" ? (plain ? "Build decides" : "Default") : v }))} />;
-  }
-  return (
-    <input className="input" style={{ width: 140, borderColor: changed ? "var(--accent)" : undefined }} aria-label={o.label} spellCheck={false} value={value}
-      placeholder={o.range ? `${o.range[0]} to ${o.range[1]}` : "default"} onChange={(e) => change(e.target.value)} />
-  );
-}
-
-const inRange = (o: Option, v: string) => !o.range || v === "" || v === "default" || (Number(v) >= o.range[0] && Number(v) <= o.range[1]);
-
 function Options({ build, detail, reload }: { build: Build; detail: BuildDetail; reload: () => void }) {
   const running = useApp((s) => !!runningFor(s, build.id));
   const asked = useApp((s) => s.find);
   const [find, setFind] = useState(asked);
-  const [edits, setEdits] = useState<Record<string, string>>({});
+  const edits = useEdits(detail, reload);
   const [only, setOnly] = useState<"all" | "changed">("all");
   useEffect(() => { if (asked) { setFind(asked); setOnly("all"); set({ find: "" }); } }, [asked]);
   const { settings } = detail;
@@ -50,35 +31,22 @@ function Options({ build, detail, reload }: { build: Build; detail: BuildDetail;
     for (const o of settings.options) {
       const text = `${o.label} ${o.key} ${o.about} ${o.group}`.toLowerCase();
       if (!words.every((w) => text.includes(w))) continue;
-      if (only === "changed" && o.current === "default" && !(keyOf(o) in edits)) continue;
+      if (only === "changed" && o.current === "default" && !(keyOf(o) in edits.values)) continue;
       out.set(o.group, [...(out.get(o.group) ?? []), o]);
     }
     return [...out];
-  }, [settings, find, only, edits]);
-  const pending = settings.options.filter((o) => keyOf(o) in edits && edits[keyOf(o)] !== o.current);
-  const wrong = pending.filter((o) => !inRange(o, edits[keyOf(o)]));
-  const change = (o: Option, v: string) => setEdits((e) => ({ ...e, [keyOf(o)]: v }));
+  }, [settings, find, only, edits.values]);
 
   if (!settings.options.length) {
     return <Empty title="No options to show" actions={build.repo && <Button onClick={() => void openUrl(`https://github.com/${build.repo}`)}>Open the project page</Button>}>{settings.reason ?? "This build does not describe its options."}</Empty>;
   }
-  const save = async () => {
-    const changes = pending.map((o) => ({ section: o.section, key: o.key, value: edits[keyOf(o)] || "default" }));
-    const label = pending.length === 1 ? `${pending[0].label}: ${changes[0].value}` : `Change ${pending.length} options`;
-    const plan = await attempt("The changes were not prepared", () => call<Plan>("plan_settings", { buildId: build.id, changes, label }));
-    if (plan && (await review(plan))) { setEdits({}); reload(); }
-  };
   return (
     <>
       <div className="row" style={{ padding: "12px 24px", borderBottom: "1px solid var(--line)" }}>
         <div style={{ width: 280 }}><SearchBox label={`Search ${settings.options.length} options`} value={find} change={setFind} /></div>
         <Segments label="Show" value={only} change={setOnly} choices={[{ value: "all", label: "All" }, { value: "changed", label: "Changed from default" }]} />
         <div className="grow" />
-        {pending.length > 0 && <Button kind="quiet" onClick={() => setEdits({})}>Discard</Button>}
-        <Button kind={pending.length ? "primary" : "default"} onClick={() => void save()}
-          blocked={running ? "Close the build first. It rewrites this file while it runs." : wrong.length ? `${wrong[0].label} is outside its range` : !pending.length && "Change an option first"}>
-          {pending.length ? `Save ${pending.length === 1 ? "1 change" : `${pending.length} changes`}` : "Save"}
-        </Button>
+        <SaveEdits edits={edits} detail={detail} running={running} />
       </div>
       <div className="split-main" style={{ padding: "0 24px 24px" }}>
         {settings.source === "matched-by-name" && <div style={{ marginTop: 14 }}><Note>The descriptions come from this project's published options. Only options found inside your copy of the program are listed.</Note></div>}
@@ -86,18 +54,7 @@ function Options({ build, detail, reload }: { build: Build; detail: BuildDetail;
         {groups.map(([group, list]) => (
           <section key={group} className="section" style={{ borderTop: 0, paddingBottom: 0 }}>
             <h2>{sentence(group)}</h2>
-            {list.map((o) => {
-              const value = edits[keyOf(o)] ?? o.current;
-              return (
-                <Setting key={keyOf(o)} title={<Tip text={`${when[o.applies]}.${o.variable ? ` ${o.variable} overrides it.` : ""}`}><span tabIndex={0}>{o.label}</span></Tip>}
-                  about={<>{o.about}{o.no_effect && <> <Tag tone="warn">The project says this has no effect</Tag></>}{o.untested && <> <Tag tone="warn">Untested by the project</Tag></>}{!inRange(o, value) && <> <Tag tone="bad">Use {o.range![0]} to {o.range![1]}</Tag></>}</>}>
-                  <div className="row">
-                    {value !== "default" && <IconButton small label="Back to default" icon={RotateCcw} onClick={() => change(o, "default")} />}
-                    <OptionControl o={o} value={value} change={(v) => change(o, v)} />
-                  </div>
-                </Setting>
-              );
-            })}
+            {list.map((o) => <OptionRow key={keyOf(o)} o={o} edits={edits} />)}
           </section>
         ))}
         {!groups.length && <Empty title="No option matches">{only === "changed" ? "Everything is at its default." : "Try a shorter search."}</Empty>}

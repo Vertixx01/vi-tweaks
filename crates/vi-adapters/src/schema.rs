@@ -181,6 +181,7 @@ pub fn parse_documented(text: &str) -> Vec<OptionDef> {
 
 fn bundled(name: &str) -> &'static str {
     match name {
+        "vi-tweaks-build" => include_str!("../../../assets/schemas/vi-tweaks-build.ini"),
         "vodka" => include_str!("../../../assets/schemas/vodka.ini"),
         "cnf-larp" => include_str!("../../../assets/schemas/cnf-larp.ini"),
         "larpcity" => include_str!("../../../assets/schemas/larpcity.ini"),

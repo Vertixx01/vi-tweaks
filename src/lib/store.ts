@@ -41,13 +41,15 @@ interface State {
   ask: Ask | null;
   /** Text another page asked the options list to show. */
   find: string;
+  /** Set when a recording is saved, so the Performance page can open it. */
+  lastRecording: number | null;
   plan: { plan: Plan; note?: React.ReactNode; resolve: (done: boolean) => void } | null;
 }
 
 let state = {
   ready: false, failed: null, version: "", page: "overview", families: [], hardware: null, sensors: null,
   live: { running: [], recording: null }, trace: [], scanning: false, community: null, communityBusy: false, jobs: {}, toasts: [],
-  log: [], unread: 0, find: "", ask: null, plan: null, report: { games: [], builds: [], scanned_roots: [], missing_roots: [] },
+  log: [], unread: 0, find: "", lastRecording: null, ask: null, plan: null, report: { games: [], builds: [], scanned_roots: [], missing_roots: [] },
 } as unknown as State;
 
 const listeners = new Set<() => void>();
@@ -159,7 +161,7 @@ export async function begin() {
   });
   void on<{ id: number | null; error: string | null }>("recording-saved", (e) => {
     if (e.error) toast("bad", "The recording was not saved", e.error);
-    else if (e.id) toast("good", "Recording saved", undefined, { label: "Show", run: () => go("performance") });
+    else if (e.id) { set({ lastRecording: e.id }); toast("good", "Recording saved", undefined, { label: "Show", run: () => go("performance") }); }
     else toast("info", "The recording was too short to keep");
   });
   void attempt("Your hardware could not be read", () => call<Hardware>("hardware", { refresh: false })).then((h) => h && set({ hardware: h }));

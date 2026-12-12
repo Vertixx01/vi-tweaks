@@ -130,6 +130,7 @@ code, .mono { font-family: var(--mono); font-size: 12px; }
 .grow { flex: 1; min-width: 0; }
 .section { padding: 18px 0; border-top: 1px solid var(--line); }
 .section:first-child { border-top: 0; padding-top: 4px; }
+.split-main > .section:first-child { padding-top: 16px; }
 .section > h2, h2.plain { font: 600 14px/1.4 var(--font); margin-bottom: 2px; }
 .section > h2 + p { color: var(--text-2); margin-bottom: 12px; max-width: 74ch; }
 h3 { font: 600 13px/1.4 var(--font); }
@@ -304,3 +305,18 @@ h3 { font: 600 13px/1.4 var(--font); }
 .preset > button:focus-visible { outline-offset: -2px; }
 .preset .more { padding: 0 6px; color: var(--text-3); display: grid; place-items: center; }
 .preset .more svg { width: 14px; height: 14px; }
+
+/* A checkbox for lists where several things are chosen before one action. */
+.check { appearance: none; width: 16px; height: 16px; margin: 0; flex: none; border-radius: 4px; border: 1px solid var(--line-strong); background: var(--bg-chrome); vertical-align: -3px; display: inline-grid; place-items: center; }
+.check:hover { border-color: rgb(255 255 255 / 0.3); }
+.check:checked { background: var(--accent); border-color: var(--accent); }
+.check:checked::after { content: ""; width: 4px; height: 8px; margin-top: -2px; border: solid var(--on-accent); border-width: 0 2px 2px 0; rotate: 45deg; }
+.check:disabled { opacity: 0.35; }
+
+/* Performance */
+.metrics { display: grid; grid-template-columns: repeat(auto-fit, minmax(112px, 1fr)); border: 1px solid var(--line); border-radius: var(--r-m); }
+.metrics > div { padding: 10px 14px 9px; border-left: 1px solid var(--line); }
+.metrics > div:first-child { border-left: 0; }
+.metrics span { display: block; font-size: 12px; color: var(--text-3); }
+.metrics b { font: 600 19px/1.35 var(--font-display); font-variant-numeric: tabular-nums; }
+.metrics small { font: 400 12px var(--font); color: var(--text-3); }

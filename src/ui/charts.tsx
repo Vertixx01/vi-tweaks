@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { fixed } from "@/lib/format";
 
 export function useSize<E extends HTMLElement>() {
@@ -42,12 +42,20 @@ export function niceTicks(max: number, want = 4): number[] {
   return out;
 }
 
+const nearest = (points: [number, number][], t: number) => {
+  let lo = 0;
+  let hi = points.length - 1;
+  while (lo < hi) { const mid = (lo + hi) >> 1; if (points[mid][0] < t) lo = mid + 1; else hi = mid; }
+  return lo;
+};
+export const valueAt = (points: [number, number][], t: number): number | null => (points.length ? points[nearest(points, t)][1] : null);
+
 export interface Series { name: string; color: string; points: [number, number][] }
 
 /** Lines over time with a crosshair. `cursor` is shared between stacked charts so they read as one. */
-export function LineChart({ series, height = 150, unit, digits = 1, xMax, top, cursor, setCursor, label, foot }: {
+export function LineChart({ series, height = 150, unit, digits = 1, xMax, top, cursor, setCursor, label, xLabel }: {
   series: Series[]; height?: number; unit: string; digits?: number; xMax?: number; top?: number; cursor?: number | null;
-  setCursor?: (t: number | null) => void; label: string; foot?: ReactNode;
+  setCursor?: (t: number | null) => void; label: string; xLabel?: (x: number) => string;
 }) {
   const [ref, width] = useSize<HTMLDivElement>();
   const [own, setOwn] = useState<number | null>(null);
@@ -70,10 +78,7 @@ export function LineChart({ series, height = 150, unit, digits = 1, xMax, top, c
   const x = (t: number) => pad.l + (t / endX) * w;
   const near = (s: Series) => {
     if (at === null || !s.points.length || at > (s.points.at(-1)?.[0] ?? 0) + endX * 0.02) return null;
-    let lo = 0;
-    let hi = s.points.length - 1;
-    while (lo < hi) { const mid = (lo + hi) >> 1; if (s.points[mid][0] < at) lo = mid + 1; else hi = mid; }
-    return s.points[lo];
+    return s.points[nearest(s.points, at)];
   };
   const xt = niceTicks(endX, Math.max(2, Math.floor(w / 110))).filter((t) => t <= endX);
   return (
@@ -84,7 +89,7 @@ export function LineChart({ series, height = 150, unit, digits = 1, xMax, top, c
           move(Math.min(endX, Math.max(0, ((e.clientX - box.left - pad.l) / w) * endX)));
         }} onPointerLeave={() => move(null)}>
           {ticks.map((t) => <g key={t}><line className="grid" x1={pad.l} x2={pad.l + w} y1={pad.t + h - (t / yMax) * h} y2={pad.t + h - (t / yMax) * h} /><text x={pad.l - 8} y={pad.t + h - (t / yMax) * h + 4} textAnchor="end">{t}</text></g>)}
-          {xt.map((t) => <text key={t} x={x(t)} y={height - 4} textAnchor={t === 0 ? "start" : "middle"}>{t >= 120 ? `${Math.floor(t / 60)}:${String(Math.round(t % 60)).padStart(2, "0")}` : `${t}s`}</text>)}
+          {xt.map((t) => <text key={t} x={x(t)} y={height - 4} textAnchor={t === 0 ? "start" : "middle"}>{xLabel ? xLabel(t) : t >= 120 ? `${Math.floor(t / 60)}:${String(Math.round(t % 60)).padStart(2, "0")}` : `${t}s`}</text>)}
           {paths.map((d, i) => <path key={series[i].name} d={d} fill="none" stroke={series[i].color} strokeWidth={1.5} strokeLinejoin="round" />)}
           {at !== null && <line className="cross" x1={x(at)} x2={x(at)} y1={pad.t} y2={pad.t + h} />}
           {at !== null && series.map((s) => { const p = near(s); return p && <circle key={s.name} cx={x(p[0])} cy={pad.t + h - (Math.min(p[1], yMax) / yMax) * h} r={4} fill={s.color} stroke="var(--bg)" strokeWidth={2} />; })}
@@ -92,11 +97,10 @@ export function LineChart({ series, height = 150, unit, digits = 1, xMax, top, c
       )}
       {at !== null && own !== null && (
         <div className="chart-tip" style={{ top: 4, ...(x(at) > width / 2 ? { right: width - x(at) + 10 } : { left: x(at) + 10 }) }}>
-          <div className="dim num">{at.toFixed(1)} s</div>
+          <div className="dim num">{xLabel ? xLabel(Math.round(at)) : `${at.toFixed(1)} s`}</div>
           {series.map((s) => { const p = near(s); return <div key={s.name} className="num">{series.length > 1 && <i style={{ display: "inline-block", width: 8, height: 8, borderRadius: 2, marginRight: 6, background: s.color }} />}{series.length > 1 && `${s.name}: `}<b>{p ? fixed(p[1], digits) : "–"}</b> {unit}</div>; })}
         </div>
       )}
-      {foot}
     </div>
   );
 }

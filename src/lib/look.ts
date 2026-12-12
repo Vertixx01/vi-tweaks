@@ -91,8 +91,8 @@ export function useLook(compare = 0) {
   };
 }
 
-/** What the chosen build can do. Null while it is being read. */
-export function useDetail(): BuildDetail | null {
+/** What the chosen build can do. Null while it is being read. A new `version` reads it again. */
+export function useDetail(version = 0): BuildDetail | null {
   const build = useBuild();
   const launch = useApp((s) => s.config.launch);
   const [found, setFound] = useState<{ id: string; detail: BuildDetail } | null>(null);
@@ -101,6 +101,6 @@ export function useDetail(): BuildDetail | null {
     let current = true;
     call<BuildDetail>("build_detail", { buildId: build.id }).then((detail) => { if (current) setFound({ id: build.id, detail }); }, () => {});
     return () => void (current = false);
-  }, [build, launch]);
+  }, [build, launch, version]);
   return found && found.id === build?.id ? found.detail : null;
 }
