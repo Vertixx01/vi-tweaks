@@ -1,5 +1,6 @@
 pub mod config;
 pub mod discovery;
+pub mod grade;
 pub mod hardware;
 pub mod paths;
 mod pdh;
