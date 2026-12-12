@@ -411,7 +411,7 @@ pub fn inspect_runner_exe(exe: &Path, correction: Option<&BuildOverride>) -> Opt
 /// Folders that hold thousands of files and never a build.
 const SKIP: &[&str] = &["node_modules", ".git", "target", "pack", "cache", "shaders", "pipelines", "webview", "saves", "appdata"];
 
-/// Scans only the given folders, five levels deep, without following links.
+/// Scans only the given folders, six levels deep, without following links.
 pub fn discover_in_roots(roots: &[PathBuf], corrections: &BTreeMap<String, BuildOverride>) -> DiscoveryReport {
     let mut report = DiscoveryReport::default();
     let mut seen = HashSet::new();
@@ -422,7 +422,7 @@ pub fn discover_in_roots(roots: &[PathBuf], corrections: &BTreeMap<String, Build
         }
         report.scanned_roots.push(root.clone());
         for entry in WalkDir::new(root)
-            .max_depth(5)
+            .max_depth(6)
             .follow_links(false)
             .into_iter()
             .filter_entry(|e| e.depth() == 0 || !e.file_type().is_dir() || !SKIP.contains(&e.file_name().to_string_lossy().to_lowercase().as_str()))

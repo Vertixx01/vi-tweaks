@@ -288,3 +288,19 @@ h3 { font: 600 13px/1.4 var(--font); }
 [data-motion="reduced"] *, [data-motion="reduced"] *::before { animation-duration: 1ms !important; transition-duration: 1ms !important; }
 @media (prefers-reduced-motion: reduce) { * { animation-duration: 1ms !important; transition-duration: 1ms !important; } }
 @media (max-width: 1120px) { .inspector { width: 300px; } .inspector.wide { width: 340px; } }
+
+/* Picture */
+.stage { flex: 1; min-height: 0; display: grid; place-items: center; margin: 16px; overflow: hidden; }
+.splitter { position: absolute; top: 0; bottom: 0; width: 24px; margin-left: -12px; cursor: ew-resize; touch-action: none; }
+.splitter i { position: absolute; left: 11px; top: 0; bottom: 0; width: 2px; background: #fff; box-shadow: 0 0 4px rgb(0 0 0 / 0.6); }
+.splitter span { position: absolute; top: 12px; padding: 2px 8px; border-radius: 4px; background: rgb(0 0 0 / 0.62); color: #fff; font-size: 12px; pointer-events: none; }
+.splitter .before { right: 22px; }
+.splitter .after { left: 22px; }
+.presets { display: flex; flex-wrap: wrap; gap: 6px; }
+.preset { display: inline-flex; border-radius: var(--r-m); background: var(--bg-control); overflow: hidden; }
+.preset > button { height: 28px; padding: 0 10px; font-size: 12px; font-weight: 500; }
+.preset > button:hover { background: var(--bg-control-hover); }
+.preset > button[aria-pressed="true"] { background: var(--accent-soft); color: var(--accent); }
+.preset > button:focus-visible { outline-offset: -2px; }
+.preset .more { padding: 0 6px; color: var(--text-3); display: grid; place-items: center; }
+.preset .more svg { width: 14px; height: 14px; }

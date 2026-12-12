@@ -3,7 +3,7 @@
 // One source for every place that applies a look:
 //   - native/ (the hook) includes this file,
 //   - the vi-tweaks build keeps a copy at crates/larp-gpu/src/grade.hlsl,
-//   - src/lib/grade.ts ports it for the in-app preview,
+//   - src/lib/grade.ts translates this very file for the in-app preview, so keep to simple expressions,
 //   - crates/vi-core/src/grade.rs is the reference the others are tested against.
 // Change all of them together. shaders/grade-cases.txt holds the expected results.
 //
@@ -57,8 +57,8 @@ float3 vt_709_to_2020(float3 c) {
 
 // To linear light with ordinary white at 1.
 float3 vt_decode(float3 c, uint space) {
-    if (space == 1) return vt_2020_to_709(vt_pq_to_nits(c)) / VT_REFERENCE_WHITE;
-    if (space == 2) return c * (80.0 / VT_REFERENCE_WHITE);
+    if (space == 1u) return vt_2020_to_709(vt_pq_to_nits(c)) / VT_REFERENCE_WHITE;
+    if (space == 2u) return c * (80.0 / VT_REFERENCE_WHITE);
     return pow(saturate(c), 2.2);
 }
 
@@ -80,13 +80,13 @@ float3 vt_look(float3 c) {
     float top = max(e.r, max(e.g, e.b));
     float bottom = min(e.r, min(e.g, e.b));
     float colourful = saturate((top - bottom) / max(top, 1e-4));
-    e = lerp(grey.xxx, e, vt_saturation * (1.0 + vt_vibrance * (1.0 - colourful)));
+    e = lerp(float3(grey, grey, grey), e, vt_saturation * (1.0 + vt_vibrance * (1.0 - colourful)));
     return sign(e) * pow(abs(e), 2.2);
 }
 
 // Back to what the display is sent.
 float3 vt_encode(float3 c, uint space) {
-    if (space == 0) return pow(saturate(c), 1.0 / 2.2);
+    if (space == 0u) return pow(saturate(c), 1.0 / 2.2);
     float3 nits = c * vt_white;
     float top = max(nits.r, max(nits.g, nits.b));
     if (top > 0.0) {
@@ -99,7 +99,7 @@ float3 vt_encode(float3 c, uint space) {
         if (vt_peak > 0.0 && to > knee) to = knee + (vt_peak - knee) * (1.0 - exp(-(to - knee) / (vt_peak - knee)));
         nits *= to / top;
     }
-    return space == 1 ? vt_nits_to_pq(max(vt_709_to_2020(nits), 0.0)) : nits / 80.0;
+    return space == 1u ? vt_nits_to_pq(max(vt_709_to_2020(nits), 0.0)) : nits / 80.0;
 }
 
 float3 vt_grade(float3 c, uint space) {
@@ -112,7 +112,7 @@ float3 vt_sharpen(float3 c, float3 n, float3 s, float3 w, float3 e) {
     float4 around = float4(dot(n, VT_LUMA), dot(s, VT_LUMA), dot(w, VT_LUMA), dot(e, VT_LUMA));
     float low = min(centre, min(min(around.x, around.y), min(around.z, around.w)));
     float high = max(centre, max(max(around.x, around.y), max(around.z, around.w)));
-    float wanted = centre + vt_sharpening * (centre - dot(around, 0.25));
+    float wanted = centre + vt_sharpening * (centre - dot(around, float4(0.25, 0.25, 0.25, 0.25)));
     float spread = 0.25 * (high - low);
     return max(c + (clamp(wanted, low - spread, high + spread) - centre), 0.0);
 }
